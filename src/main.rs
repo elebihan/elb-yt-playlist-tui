@@ -1,0 +1,94 @@
+//
+// This file is part of elb-yt-playlists-tui
+//
+// SPDX-FileCopyrightText: Copyright © 2026 Eric Le Bihan
+//
+// SPDX-License-Identifier: MIT
+//
+
+mod app;
+mod cli;
+mod config;
+mod import;
+mod models;
+mod player;
+mod search;
+mod terminal;
+mod ui;
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use ratatui::crossterm::event::{self, Event, KeyEventKind};
+
+use app::{Action, App};
+use config::Config;
+
+fn main() -> ExitCode {
+    let cli = cli::build_cli();
+    match run(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            let code = match err.downcast_ref::<cli::Error>() {
+                Some(cli::Error::Usage(_)) => 2,
+                Some(cli::Error::Input(_)) => 3,
+                None => 1,
+            };
+            eprintln!("error: {err:#}");
+            ExitCode::from(code)
+        }
+    }
+}
+
+fn run(cli: &cli::Cli) -> Result<()> {
+    let config = Config::load(cli.config.as_deref())?;
+    let input = cli.input()?;
+    let playlist = import::parse_yt_dlp_playlist(&input)
+        .map_err(|err| -> anyhow::Error { cli::Error::Input(err.to_string()).into() })?;
+
+    let mut app = App::new(playlist);
+    let mut terminal = terminal::init().context("failed to initialize terminal")?;
+    let result = event_loop(&mut terminal, &mut app, &config);
+    let restore_result = terminal::restore().context("failed to restore terminal");
+    result.and(restore_result)
+}
+
+fn event_loop(terminal: &mut terminal::Tui, app: &mut App, config: &Config) -> Result<()> {
+    loop {
+        terminal
+            .draw(|frame| ui::draw(frame, app))
+            .context("failed to draw UI")?;
+
+        let action = if event::poll(Duration::from_millis(200)).context("failed to poll events")? {
+            match event::read().context("failed to read terminal event")? {
+                Event::Key(key) if key.kind == KeyEventKind::Press => app.handle_key(key),
+                _ => Action::None,
+            }
+        } else {
+            Action::None
+        };
+
+        match action {
+            Action::None => {}
+            Action::Quit => return Ok(()),
+            Action::Play(url) => {
+                terminal::suspend().context("failed to suspend terminal")?;
+                let outcome = player::play(&config.player, &url);
+                terminal::resume().context("failed to resume terminal")?;
+                terminal.clear().context("failed to clear terminal")?;
+                if let Err(err) = outcome {
+                    app.set_status(format!("mpv failed: {err}"));
+                }
+            }
+            Action::OpenUrl(url) => match player::open_browser(&config.browser, &url) {
+                Ok(()) => app.set_status("Opened in browser"),
+                Err(err) => app.set_status(format!("open failed: {err}")),
+            },
+            Action::CopyUrl(url) => match player::copy_osc52(&url) {
+                Ok(()) => app.set_status("Copied URL (OSC 52)"),
+                Err(err) => app.set_status(format!("copy failed: {err}")),
+            },
+        }
+    }
+}
