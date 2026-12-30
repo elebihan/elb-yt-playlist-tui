@@ -34,13 +34,14 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 |---|---|
 | `src/main.rs` | Entry point, exit-code mapping, input reading (file/stdin), terminal lifecycle, event loop, dispatching `Action`s |
 | `src/cli.rs` | `clap` CLI definition (`--import`, `--config`), input reading (`Cli::input`), `Error` variants for exit code 2/3 |
-| `src/config.rs` | TOML config (`[player] command/args`, `[browser] command`), XDG user config lookup, `Error` |
+| `src/config.rs` | TOML config (`[player]`, `[browser]`, `[thumbnail] protocol`), XDG user config lookup, `Error` |
 | `src/import.rs` | Tolerant parser/mapper for `yt-dlp -J --flat-playlist` playlist JSON, `Error` |
 | `src/models.rs` | `Playlist`, `Video`, watch URL and duration formatting |
 | `src/search.rs` | Precomputed lowercase `SearchIndex`, token matching and ranking tiers |
 | `src/app.rs` | Application state, focus mode, key handling, selection, `Action` enum |
 | `src/ui.rs` | Pure ratatui rendering (`draw`) of search bar, results, status line, help overlay |
 | `src/player.rs` | External commands: `mpv` playback, browser opener, OSC 52 copy, `Error` |
+| `src/thumbnail.rs` | Background thumbnail download/cache, ratatui-image protocol state, `Error` |
 | `src/terminal.rs` | Crossterm/ratatui init, restore, suspend/resume around `mpv` |
 
 Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `SearchIndex`/`App` ->
@@ -94,6 +95,8 @@ Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `Searc
 
 ## TUI & Runtime Conventions
 - Use **ratatui** (`crossterm` backend) for all drawing/input; never hand-roll escape sequences.
+- Thumbnail previews render in a centered 16:9 bottom panel using half-blocks by default
+  (`[thumbnail] protocol = "auto"|"kitty"|"sixel"|"iterm2"` opts into graphics protocols).
 - Start in **Search** focus. `Esc` clears the query, then moves focus to **Results**; `Tab` also
   moves to Results. In Search focus printable keys edit the query, so `q` types `q`.
 - In **Results** focus: `j/k`, `g/G`, arrows/Page keys move; `Enter` plays via `mpv`; `o` opens
@@ -120,8 +123,10 @@ Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `Searc
 - Place small unit tests inline (`#[cfg(test)] mod tests`) and end-to-end tests under `tests/`.
 - Current tests cover: tolerant yt-dlp JSON parsing (null/malformed/private entries,
   `playlist_index` sorting, rejection of unsupported/single-video/malformed input), search matching
-  and ranking tiers, config parsing, player command construction, OSC 52 encoding, and app key
-  handling (focus, selection, unavailable videos, quit).
+  and ranking tiers, config parsing, player command construction, OSC 52 encoding, thumbnail URL
+  and cache handling, and app key handling (focus, selection, unavailable videos, quit).
+- Thumbnail tests must stay offline: exercise cached-file decoding, URL construction, and cache
+  path validation; never hit `i.ytimg.com` in automated tests.
 - Keep tests offline and deterministic; no live network or real `mpv`/`yt-dlp`/browser calls.
 - When adding a new JSON shape or parser branch, add a small inline fixture test for valid,
   minimal, and rejected inputs.

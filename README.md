@@ -27,6 +27,18 @@ yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
   "https://www.youtube.com/playlist?list=WL" | cargo run
 ```
 
+## Thumbnail preview
+
+When the terminal is tall enough, a 16:9 preview of the selected video's thumbnail is shown in a
+centered bottom panel below the results. Thumbnails are downloaded in the background from
+`i.ytimg.com` and cached under `$XDG_CACHE_HOME/elb-yt-playlist-tui/thumbnails/` (or `~/.cache/...`).
+Unicode half-block rendering is used by default so thumbnails display in any terminal; enable
+terminal graphics in the config if desired.
+
+Inside Zellij, `protocol = "auto"` falls back to half-blocks (current Zellij versions do not
+support the Kitty unicode-placeholder mode used by ratatui-image, and Sixel may not work through
+Ghostty/Zellij). Keep `halfblocks`, or use an explicit protocol if your setup supports it.
+
 ## Keys
 
 Starts in **search mode** (typing filters live):
@@ -63,6 +75,9 @@ args = []
 
 [browser]
 command = "xdg-open"
+
+[thumbnail]
+protocol = "halfblocks" # halfblocks (default), auto, kitty, sixel, iterm2
 ```
 
 ## Exit codes

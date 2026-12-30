@@ -14,6 +14,7 @@ mod models;
 mod player;
 mod search;
 mod terminal;
+mod thumbnail;
 mod ui;
 
 use std::process::ExitCode;
@@ -24,6 +25,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use config::Config;
+use thumbnail::Thumbnails;
 
 fn main() -> ExitCode {
     let cli = cli::build_cli();
@@ -55,9 +57,15 @@ fn run(cli: &cli::Cli) -> Result<()> {
 }
 
 fn event_loop(terminal: &mut terminal::Tui, app: &mut App, config: &Config) -> Result<()> {
+    let picker = thumbnail::picker(config.thumbnail.protocol);
+    let mut thumbnails = Thumbnails::new(thumbnail::default_cache_dir(), picker)
+        .context("failed to start thumbnail loader")?;
+
     loop {
+        thumbnails.show(app.selected_video());
+        thumbnails.poll();
         terminal
-            .draw(|frame| ui::draw(frame, app))
+            .draw(|frame| ui::draw(frame, app, &mut thumbnails))
             .context("failed to draw UI")?;
 
         let action = if event::poll(Duration::from_millis(200)).context("failed to poll events")? {
