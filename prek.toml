@@ -1,0 +1,35 @@
+#:schema https://www.schemastore.org/prek.json
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "trailing-whitespace" },
+  { id = "end-of-file-fixer" },
+  { id = "check-added-large-files" },
+]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "taplo"
+name = "check TOML style"
+language = "system"
+entry = "taplo fmt --check"
+types = ["toml"]
+pass_filenames = false
+
+[[repos.hooks]]
+id = "cargo-fmt"
+name = "check Rust style"
+language = "system"
+entry = "cargo fmt --all -- --check"
+types = ["rust"]
+pass_filenames = false
+
+[[repos.hooks]]
+id = "cargo-clippy"
+name = "check Rust code"
+language = "system"
+entry = "cargo clippy --all-targets -- -D warnings"
+types = ["rust"]
+pass_filenames = false
