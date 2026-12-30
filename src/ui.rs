@@ -74,11 +74,55 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_results(frame: &mut Frame, app: &mut App, thumbnails: &mut Thumbnails, area: Rect) {
-    let (list_area, preview_area) = split_results_area(area);
+    let (list_area, bottom_area) = split_results_area(area);
     draw_results_list(frame, app, list_area);
-    if let Some(preview_area) = preview_area {
+    if let Some(bottom_area) = bottom_area {
+        draw_bottom(frame, app, thumbnails, bottom_area);
+    }
+}
+
+fn draw_bottom(frame: &mut Frame, app: &App, thumbnails: &mut Thumbnails, area: Rect) {
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+        .split(area);
+    if let (Some(&info_area), Some(&preview_area)) = (chunks.first(), chunks.get(1)) {
+        draw_video_info(frame, app, info_area);
         draw_preview(frame, thumbnails, preview_area);
     }
+}
+
+fn draw_video_info(frame: &mut Frame, app: &App, area: Rect) {
+    let block = Block::default().borders(Borders::ALL).title(" Info ");
+    let Some(video) = app.selected_video() else {
+        let paragraph = Paragraph::new("No video selected")
+            .style(Style::default().fg(Color::DarkGray))
+            .block(block);
+        frame.render_widget(paragraph, area);
+        return;
+    };
+
+    let title_style = if video.available {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+    let mut details = Vec::new();
+    if !video.channel.is_empty() {
+        details.push(video.channel.clone());
+    }
+    details.push(video.duration_label());
+
+    let lines = vec![
+        Line::from(Span::styled(display_title(video), title_style)),
+        Line::from(details.join(" · ")),
+        Line::from(Span::styled(
+            video.url(),
+            Style::default().fg(Color::DarkGray),
+        )),
+    ];
+    let paragraph = Paragraph::new(lines).block(block).wrap(Wrap { trim: true });
+    frame.render_widget(paragraph, area);
 }
 
 fn split_results_area(area: Rect) -> (Rect, Option<Rect>) {
@@ -189,12 +233,7 @@ fn draw_preview(frame: &mut Frame, thumbnails: &mut Thumbnails, area: Rect) {
     }
 }
 
-fn result_item(video: &Video) -> ListItem<'static> {
-    let title_style = if video.available {
-        Style::default()
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
+fn display_title(video: &Video) -> String {
     let mut title = String::new();
     if !video.available {
         title.push_str("[unavailable] ");
@@ -204,6 +243,15 @@ fn result_item(video: &Video) -> ListItem<'static> {
     } else {
         title.push_str(&video.title);
     }
+    title
+}
+
+fn result_item(video: &Video) -> ListItem<'static> {
+    let title_style = if video.available {
+        Style::default()
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
 
     let mut details = Vec::new();
     if !video.channel.is_empty() {
@@ -212,7 +260,7 @@ fn result_item(video: &Video) -> ListItem<'static> {
     details.push(video.duration_label());
 
     ListItem::new(vec![
-        Line::from(Span::styled(title, title_style)),
+        Line::from(Span::styled(display_title(video), title_style)),
         Line::from(Span::styled(
             details.join(" · "),
             Style::default().fg(Color::DarkGray),
