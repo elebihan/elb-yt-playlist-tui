@@ -6,6 +6,8 @@
 // SPDX-License-Identifier: MIT
 //
 
+use std::cmp::Ordering;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::ListState;
 
@@ -16,6 +18,40 @@ use crate::search::SearchIndex;
 pub enum Focus {
     Search,
     Results,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortOrder {
+    #[default]
+    Playlist,
+    DurationAscending,
+    DurationDescending,
+}
+
+impl SortOrder {
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Self::Playlist => None,
+            Self::DurationAscending => Some("duration ↑"),
+            Self::DurationDescending => Some("duration ↓"),
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Playlist => Self::DurationAscending,
+            Self::DurationAscending => Self::DurationDescending,
+            Self::DurationDescending => Self::Playlist,
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::Playlist => "Back to playlist order",
+            Self::DurationAscending => "Sorted by duration (ascending)",
+            Self::DurationDescending => "Sorted by duration (descending)",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +71,7 @@ pub struct App {
     selected: usize,
     list_state: ListState,
     focus: Focus,
+    sort: SortOrder,
     show_help: bool,
     status: Option<String>,
 }
@@ -57,6 +94,7 @@ impl App {
             selected: 0,
             list_state,
             focus: Focus::Search,
+            sort: SortOrder::Playlist,
             show_help: false,
             status: None,
         }
@@ -81,6 +119,10 @@ impl App {
 
     pub fn focus(&self) -> Focus {
         self.focus
+    }
+
+    pub fn sort(&self) -> SortOrder {
+        self.sort
     }
 
     pub fn show_help(&self) -> bool {
@@ -112,12 +154,40 @@ impl App {
 
     fn refresh_results(&mut self) {
         self.results = self.index.search(&self.query);
+        self.sort_results();
+        self.reset_selection();
+    }
+
+    fn reset_selection(&mut self) {
+        let mut list_state = ListState::default();
         self.selected = 0;
-        if self.results.is_empty() {
-            self.list_state.select(None);
-        } else {
-            self.list_state.select(Some(0));
+        if !self.results.is_empty() {
+            list_state.select(Some(0));
         }
+        self.list_state = list_state;
+    }
+
+    fn sort_results(&mut self) {
+        let videos = &self.playlist.videos;
+        match self.sort {
+            SortOrder::Playlist => {}
+            SortOrder::DurationAscending => {
+                self.results
+                    .sort_by(|&left, &right| compare_duration(videos, left, right, false));
+            }
+            SortOrder::DurationDescending => {
+                self.results
+                    .sort_by(|&left, &right| compare_duration(videos, left, right, true));
+            }
+        }
+    }
+
+    fn cycle_sort(&mut self) {
+        self.sort = self.sort.next();
+        self.results = self.index.search(&self.query);
+        self.sort_results();
+        self.reset_selection();
+        self.status = Some(self.sort.message().to_owned());
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
@@ -242,6 +312,10 @@ impl App {
             KeyCode::Enter => self.play_selected(),
             KeyCode::Char('o') => self.selected_url().map_or(Action::None, Action::OpenUrl),
             KeyCode::Char('c') => self.selected_url().map_or(Action::None, Action::CopyUrl),
+            KeyCode::Char('s') => {
+                self.cycle_sort();
+                Action::None
+            }
             KeyCode::Char('r') => {
                 self.status = Some("Sync is not available in this offline-only build".to_owned());
                 Action::None
@@ -294,9 +368,21 @@ impl App {
     }
 }
 
+fn compare_duration(videos: &[Video], left: usize, right: usize, descending: bool) -> Ordering {
+    let left_duration = videos.get(left).and_then(|video| video.duration_seconds);
+    let right_duration = videos.get(right).and_then(|video| video.duration_seconds);
+    match (left_duration, right_duration) {
+        (Some(left), Some(right)) if descending => right.cmp(&left),
+        (Some(left), Some(right)) => left.cmp(&right),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Action, App, Focus};
+    use super::{Action, App, Focus, SortOrder};
     use crate::models::{Playlist, Video};
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -399,6 +485,35 @@ mod tests {
         let mut app = App::new(sample_playlist());
         let action = app.handle_key(ctrl_key(KeyCode::Char('c')));
         assert_eq!(action, Action::Quit);
+    }
+
+    #[test]
+    fn sort_cycles_duration_ascending_descending_and_playlist() {
+        let mut app = App::new(sample_playlist());
+        app.handle_key(key(KeyCode::Tab));
+        app.list_state_mut().select(Some(2));
+        *app.list_state_mut().offset_mut() = 1;
+
+        app.handle_key(key(KeyCode::Char('s')));
+        assert_eq!(app.sort(), SortOrder::DurationAscending);
+        assert_eq!(app.results(), &[0, 1, 2]);
+        assert_eq!(app.selected(), 0);
+        assert_eq!(app.list_state_mut().offset(), 0);
+        assert_eq!(app.status(), Some("Sorted by duration (ascending)"));
+
+        app.handle_key(key(KeyCode::Char('s')));
+        assert_eq!(app.sort(), SortOrder::DurationDescending);
+        assert_eq!(app.results(), &[1, 0, 2]);
+        assert_eq!(app.selected(), 0);
+        assert_eq!(app.list_state_mut().offset(), 0);
+        assert_eq!(app.status(), Some("Sorted by duration (descending)"));
+
+        app.handle_key(key(KeyCode::Char('s')));
+        assert_eq!(app.sort(), SortOrder::Playlist);
+        assert_eq!(app.results(), &[0, 1, 2]);
+        assert_eq!(app.selected(), 0);
+        assert_eq!(app.list_state_mut().offset(), 0);
+        assert_eq!(app.status(), Some("Back to playlist order"));
     }
 
     #[test]
