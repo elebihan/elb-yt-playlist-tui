@@ -18,6 +18,23 @@ use thiserror::Error;
 pub struct Config {
     pub player: PlayerConfig,
     pub browser: BrowserConfig,
+    pub thumbnail: ThumbnailConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThumbnailProtocol {
+    #[default]
+    Halfblocks,
+    Auto,
+    Kitty,
+    Sixel,
+    Iterm2,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ThumbnailConfig {
+    pub protocol: ThumbnailProtocol,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +87,8 @@ struct FileConfig {
     player: PlayerSection,
     #[serde(default)]
     browser: BrowserSection,
+    #[serde(default)]
+    thumbnail: ThumbnailSection,
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,6 +112,12 @@ impl Default for PlayerSection {
 struct BrowserSection {
     #[serde(default = "default_browser_command")]
     command: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ThumbnailSection {
+    #[serde(default)]
+    protocol: ThumbnailProtocol,
 }
 
 impl Default for BrowserSection {
@@ -140,6 +165,9 @@ impl Config {
             browser: BrowserConfig {
                 command: file.browser.command,
             },
+            thumbnail: ThumbnailConfig {
+                protocol: file.thumbnail.protocol,
+            },
         }
     }
 }
@@ -154,7 +182,7 @@ fn default_config_path() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, FileConfig};
+    use super::{Config, FileConfig, ThumbnailProtocol};
 
     fn parse(contents: &str) -> Config {
         let file: FileConfig = toml::from_str(contents).expect("config should parse");
@@ -167,6 +195,7 @@ mod tests {
         assert_eq!(config.player.command, "mpv");
         assert_eq!(config.player.args.len(), 0);
         assert_eq!(config.browser.command, "xdg-open");
+        assert_eq!(config.thumbnail.protocol, ThumbnailProtocol::Halfblocks);
     }
 
     #[test]
@@ -179,10 +208,14 @@ mod tests {
 
             [browser]
             command = "firefox"
+
+            [thumbnail]
+            protocol = "auto"
             "#,
         );
         assert_eq!(config.player.command, "mpv");
         assert_eq!(config.player.args, vec!["--fs", "--really-quiet"]);
         assert_eq!(config.browser.command, "firefox");
+        assert_eq!(config.thumbnail.protocol, ThumbnailProtocol::Auto);
     }
 }

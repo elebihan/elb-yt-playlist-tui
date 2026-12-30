@@ -6,16 +6,18 @@
 // SPDX-License-Identifier: MIT
 //
 
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Constraint, Direction, Layout, Rect, Size};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 use ratatui::Frame;
+use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{App, Focus};
 use crate::models::Video;
+use crate::thumbnail::{State as ThumbnailState, Thumbnails};
 
-pub fn draw(frame: &mut Frame, app: &mut App) {
+pub fn draw(frame: &mut Frame, app: &mut App, thumbnails: &mut Thumbnails) {
     let area = frame.area();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -37,7 +39,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     };
 
     draw_search(frame, app, search_area);
-    draw_results(frame, app, results_area);
+    draw_results(frame, app, thumbnails, results_area);
     draw_status(frame, app, status_area);
 
     if app.show_help() {
@@ -71,7 +73,40 @@ fn draw_search(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(paragraph, area);
 }
 
-fn draw_results(frame: &mut Frame, app: &mut App, area: Rect) {
+fn draw_results(frame: &mut Frame, app: &mut App, thumbnails: &mut Thumbnails, area: Rect) {
+    let (list_area, preview_area) = split_results_area(area);
+    draw_results_list(frame, app, list_area);
+    if let Some(preview_area) = preview_area {
+        draw_preview(frame, thumbnails, preview_area);
+    }
+}
+
+fn split_results_area(area: Rect) -> (Rect, Option<Rect>) {
+    const MIN_LIST_HEIGHT: u16 = 6;
+    const MIN_PREVIEW_HEIGHT: u16 = 6;
+    const MAX_PREVIEW_HEIGHT: u16 = 16;
+
+    let max_preview = area.height.saturating_sub(MIN_LIST_HEIGHT);
+    if max_preview < MIN_PREVIEW_HEIGHT {
+        return (area, None);
+    }
+    let preview_height = (area.height / 2)
+        .clamp(MIN_PREVIEW_HEIGHT, MAX_PREVIEW_HEIGHT)
+        .min(max_preview);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(MIN_LIST_HEIGHT),
+            Constraint::Length(preview_height),
+        ])
+        .split(area);
+    match (chunks.first(), chunks.get(1)) {
+        (Some(&list_area), Some(&preview_area)) => (list_area, Some(preview_area)),
+        _ => (area, None),
+    }
+}
+
+fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
     let title = format!(
         " {} ({} videos) ",
         app.playlist().title,
@@ -105,6 +140,53 @@ fn draw_results(frame: &mut Frame, app: &mut App, area: Rect) {
                 .bg(Color::DarkGray),
         );
     frame.render_stateful_widget(list, area, app.list_state_mut());
+}
+
+fn draw_preview(frame: &mut Frame, thumbnails: &mut Thumbnails, area: Rect) {
+    let block = Block::default().borders(Borders::ALL).title(" Preview ");
+    match thumbnails.state_mut() {
+        ThumbnailState::Ready(protocol) => {
+            let inner = block.inner(area);
+            let available = Size::new(inner.width, inner.height);
+            let fitted = protocol.size_for(Resize::Fit(None), available);
+            let width = fitted.width.min(inner.width);
+            let height = fitted.height.min(inner.height);
+            let image_area = Rect::new(
+                inner.x + inner.width.saturating_sub(width) / 2,
+                inner.y + inner.height.saturating_sub(height) / 2,
+                width,
+                height,
+            );
+            frame.render_widget(Clear, inner);
+            frame.render_stateful_widget(
+                StatefulImage::new().resize(Resize::Fit(None)),
+                image_area,
+                protocol.as_mut(),
+            );
+            frame.render_widget(block, area);
+        }
+        ThumbnailState::Loading => {
+            let paragraph = Paragraph::new("Loading thumbnail...")
+                .style(Style::default().fg(Color::DarkGray))
+                .block(block)
+                .wrap(Wrap { trim: true });
+            frame.render_widget(paragraph, area);
+        }
+        ThumbnailState::Failed => {
+            let paragraph = Paragraph::new("Thumbnail unavailable")
+                .style(Style::default().fg(Color::DarkGray))
+                .block(block)
+                .wrap(Wrap { trim: true });
+            frame.render_widget(paragraph, area);
+        }
+        ThumbnailState::Empty => {
+            let paragraph = Paragraph::new("No preview")
+                .style(Style::default().fg(Color::DarkGray))
+                .block(block)
+                .wrap(Wrap { trim: true });
+            frame.render_widget(paragraph, area);
+        }
+    }
 }
 
 fn result_item(video: &Video) -> ListItem<'static> {
