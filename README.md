@@ -73,3 +73,7 @@ command = "xdg-open"
 | 1 | Runtime/config/terminal error |
 | 2 | CLI usage error |
 | 3 | Import file missing, malformed, or not a yt-dlp playlist JSON |
+
+## License
+
+See [LICENSE](./LICENSE).
