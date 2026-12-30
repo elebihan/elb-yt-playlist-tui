@@ -29,8 +29,9 @@ yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
 
 ## Thumbnail preview
 
-When the terminal is tall enough, a 16:9 preview of the selected video's thumbnail is shown in a
-centered bottom panel below the results. Thumbnails are downloaded in the background from
+When the terminal is tall enough, a bottom panel below the results shows the selected video's
+info on the left and a centered 16:9 thumbnail preview on the right. Thumbnails are downloaded in
+the background from
 `i.ytimg.com` and cached under `$XDG_CACHE_HOME/elb-yt-playlist-tui/thumbnails/` (or `~/.cache/...`).
 Unicode half-block rendering is used by default so thumbnails display in any terminal; enable
 terminal graphics in the config if desired.

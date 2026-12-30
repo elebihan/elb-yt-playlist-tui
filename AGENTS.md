@@ -95,8 +95,9 @@ Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `Searc
 
 ## TUI & Runtime Conventions
 - Use **ratatui** (`crossterm` backend) for all drawing/input; never hand-roll escape sequences.
-- Thumbnail previews render in a centered 16:9 bottom panel using half-blocks by default
-  (`[thumbnail] protocol = "auto"|"kitty"|"sixel"|"iterm2"` opts into graphics protocols).
+- The bottom panel shows selected video info on the left and a centered 16:9 thumbnail preview
+  on the right, using half-blocks by default (`[thumbnail] protocol = "auto"|"kitty"|"sixel"
+  |"iterm2"` opts into graphics protocols).
 - Start in **Search** focus. `Esc` clears the query, then moves focus to **Results**; `Tab` also
   moves to Results. In Search focus printable keys edit the query, so `q` types `q`.
 - In **Results** focus: `j/k`, `g/G`, arrows/Page keys move; `Enter` plays via `mpv`; `o` opens
