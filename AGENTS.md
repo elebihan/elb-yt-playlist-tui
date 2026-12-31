@@ -10,8 +10,11 @@ or any playlist `yt-dlp` can read) and play videos with `mpv`.
   Other export formats, OAuth, the official YouTube Data API, and playlist modification are not
   implemented yet. Do not add them piecemeal without updating the spec and tests.
 - Input comes from a playlist URL (fetched with `yt-dlp`), from `--import <path>`, or from stdin
-  when `--import` is omitted:
+  when `--import` is omitted. With no input arguments on a terminal, the TUI opens the playlist
+  picker (currently built-in **Watch Later**, **History**, and **Liked videos** entries;
+  other predefined playlists come later):
   ```bash
+  cargo run -- --cookies-from-browser firefox
   cargo run -- --cookies-from-browser firefox \
     "https://www.youtube.com/playlist?list=WL"
   yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
@@ -22,7 +25,8 @@ or any playlist `yt-dlp` can read) and play videos with `mpv`.
 
 ## Build, Test, and Development Commands
 - Build: `cargo build` (debug) or `cargo build --release`.
-- Run: `cargo run -- <URL>`, `cargo run -- --import wl.json`, or pipe yt-dlp JSON on stdin.
+- Run: `cargo run` (opens playlist picker), `cargo run -- <URL>`, `cargo run -- --import wl.json`,
+  or pipe yt-dlp JSON on stdin.
 - Format: `cargo fmt --all` (check: `cargo fmt --all -- --check`).
 - Lint (pedantic): `cargo clippy --all-targets -- -D warnings` — must be warning-free.
 - Test: `cargo test`.
@@ -35,7 +39,7 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 
 | File | Responsibility |
 |---|---|
-| `src/main.rs` | Entry point, exit-code mapping, input loading (yt-dlp provider/file/stdin), terminal lifecycle, event loop, dispatching `Action`s |
+| `src/main.rs` | Entry point, exit-code mapping, input loading (yt-dlp provider/file/stdin/picker), terminal lifecycle, event loop, dispatching `Action`s |
 | `src/cli.rs` | `clap` CLI definition (`URL`, `--import`, `--config`, `--cookies-from-browser`), input reading (`Cli::input`), `Error` variants for exit code 2/3 |
 | `src/config.rs` | TOML config (`[player]`, `[browser]`, `[thumbnail]`, `[yt_dlp]`), XDG user config lookup, `Error` |
 | `src/import.rs` | Tolerant parser/mapper for `yt-dlp -J --flat-playlist` playlist JSON, `Error` |
@@ -46,7 +50,8 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 | `src/player.rs` | External commands: `mpv` playback, browser opener, OSC 52 copy, `Error` |
 | `src/thumbnail.rs` | Background thumbnail download/cache, ratatui-image protocol state, `Error` |
 | `src/terminal.rs` | Crossterm/ratatui init, restore, suspend/resume around `mpv` |
-| `src/yt_dlp.rs` | Live playlist fetch via external `yt-dlp` command, `Error` |
+| `src/yt_dlp.rs` | Live playlist fetch via external `yt-dlp` command, background playlist loader, `Error` |
+| `src/sources.rs` | Built-in playlist sources shown in the playlist picker |
 
 Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt_dlp_playlist` ->
 `Playlist` -> `SearchIndex`/`App` -> `ui::draw` -> `App::handle_key` returns `Action` ->
@@ -106,8 +111,8 @@ Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt
 - Start in **Search** focus. `Esc` clears the query, then moves focus to **Results**; `Tab` also
   moves to Results. In Search focus printable keys edit the query, so `q` types `q`.
 - In **Results** focus: `j/k`, `g/G`, arrows/Page keys move; `Enter` plays via `mpv`; `o` opens
-  browser; `c` copies URL (OSC 52); `s` cycles playlist/duration sort; `/` or `i` focuses
-  Search; `?` toggles help; `q` quits.
+  browser; `c` copies URL (OSC 52); `s` cycles playlist/duration sort; `p` opens the playlist
+  picker (`j/k`, `Enter`, `Esc`); `/` or `i` focuses Search; `?` toggles help; `q` quits.
 - `Ctrl+C` quits from any mode/focus.
 - `App::handle_key` returns an `Action`; rendering in `ui::draw` must not mutate domain state.
   Key handling and state transitions must be testable without a real terminal.

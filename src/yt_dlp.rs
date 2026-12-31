@@ -8,12 +8,17 @@
 
 use std::io;
 use std::process::{Command, ExitStatus};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
 
 use thiserror::Error;
 
 use crate::config::YtDlpConfig;
+use crate::import;
+use crate::models::Playlist;
+use crate::sources::PlaylistSource;
 
-const WATCH_LATER_HINT: &str = "hint: Watch Later requires YouTube authentication; \
+const AUTH_HINT: &str = "hint: this playlist requires YouTube authentication; \
      pass --cookies-from-browser firefox (or set [yt_dlp] cookies_from_browser in config)";
 
 #[derive(Debug, Error)]
@@ -30,6 +35,67 @@ pub enum Error {
         status: ExitStatus,
         message: String,
     },
+}
+
+pub struct Loaded {
+    pub source: PlaylistSource,
+    pub result: Result<Playlist, String>,
+}
+
+pub struct Loader {
+    request_tx: Sender<PlaylistSource>,
+    response_rx: Receiver<Loaded>,
+}
+
+impl Loader {
+    pub fn new(config: YtDlpConfig, cookies_from_browser: Option<String>) -> io::Result<Self> {
+        let (request_tx, request_rx) = mpsc::channel::<PlaylistSource>();
+        let (response_tx, response_rx) = mpsc::channel::<Loaded>();
+        thread::Builder::new()
+            .name("playlist-loader".to_owned())
+            .spawn(move || {
+                worker(
+                    &config,
+                    cookies_from_browser.as_deref(),
+                    &request_rx,
+                    &response_tx,
+                );
+            })?;
+        Ok(Self {
+            request_tx,
+            response_rx,
+        })
+    }
+
+    pub fn load(&self, source: PlaylistSource) -> bool {
+        self.request_tx.send(source).is_ok()
+    }
+
+    pub fn poll(&self) -> Option<Loaded> {
+        self.response_rx.try_recv().ok()
+    }
+}
+
+fn worker(
+    config: &YtDlpConfig,
+    cookies_from_browser: Option<&str>,
+    requests: &Receiver<PlaylistSource>,
+    responses: &Sender<Loaded>,
+) {
+    while let Ok(mut source) = requests.recv() {
+        while let Ok(newer) = requests.try_recv() {
+            source = newer;
+        }
+        let result = fetch_json(config, source.url, cookies_from_browser)
+            .map_err(|err| err.to_string())
+            .and_then(|json| {
+                import::parse_yt_dlp_playlist(&json)
+                    .map_err(|err| format!("invalid playlist JSON: {err}"))
+            });
+        if responses.send(Loaded { source, result }).is_err() {
+            break;
+        }
+    }
 }
 
 pub fn build_command(
@@ -67,9 +133,9 @@ pub fn fetch_json(
         } else {
             message.to_owned()
         };
-        if needs_watch_later_hint(config, url, cookies_from_browser) {
+        if needs_auth_hint(config, url, cookies_from_browser) {
             message.push_str("\n\n");
-            message.push_str(WATCH_LATER_HINT);
+            message.push_str(AUTH_HINT);
         }
         return Err(Error::Failed {
             command: config.command.clone(),
@@ -80,13 +146,18 @@ pub fn fetch_json(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn needs_watch_later_hint(
-    config: &YtDlpConfig,
-    url: &str,
-    cookies_from_browser: Option<&str>,
-) -> bool {
-    let is_watch_later = url.split(['?', '&', '#']).any(|part| part == "list=WL")
-        || url.trim_end_matches('/').ends_with(":ytwatchlater");
+fn needs_auth_hint(config: &YtDlpConfig, url: &str, cookies_from_browser: Option<&str>) -> bool {
+    let trimmed = url.trim_end_matches('/');
+    let requires_auth = url
+        .split(['?', '&', '#'])
+        .any(|part| part == "list=WL" || part == "list=LL")
+        || trimmed.ends_with(":ytwatchlater")
+        || trimmed.ends_with(":ytfav")
+        || trimmed.ends_with(":ytfavorites")
+        || trimmed.ends_with(":ytfavourites")
+        || trimmed.contains("/feed/history")
+        || trimmed.ends_with(":ythistory")
+        || trimmed.ends_with(":ythis");
     let has_cookies = cookies_from_browser.is_some_and(|browser| !browser.is_empty())
         || config.args.iter().any(|arg| {
             arg == "--cookies"
@@ -94,12 +165,12 @@ fn needs_watch_later_hint(
                 || arg.starts_with("--cookies=")
                 || arg.starts_with("--cookies-from-browser=")
         });
-    is_watch_later && !has_cookies
+    requires_auth && !has_cookies
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_command, needs_watch_later_hint};
+    use super::{build_command, needs_auth_hint};
     use crate::config::YtDlpConfig;
 
     fn args(command: &std::process::Command) -> Vec<String> {
@@ -131,12 +202,16 @@ mod tests {
     }
 
     #[test]
-    fn identifies_watch_later_without_cookies() {
+    fn identifies_authenticated_sources_without_cookies() {
         let config = YtDlpConfig::default();
-        let url = "https://www.youtube.com/playlist?list=WL";
-        assert!(needs_watch_later_hint(&config, url, None));
-        assert!(!needs_watch_later_hint(&config, url, Some("firefox")));
-        assert!(!needs_watch_later_hint(
+        let watch_later = "https://www.youtube.com/playlist?list=WL";
+        let history = "https://www.youtube.com/feed/history";
+        let liked = "https://www.youtube.com/playlist?list=LL";
+        assert!(needs_auth_hint(&config, watch_later, None));
+        assert!(needs_auth_hint(&config, history, None));
+        assert!(needs_auth_hint(&config, liked, None));
+        assert!(!needs_auth_hint(&config, watch_later, Some("firefox")));
+        assert!(!needs_auth_hint(
             &config,
             "https://www.youtube.com/playlist?list=PL123",
             None
@@ -146,7 +221,7 @@ mod tests {
             args: vec!["--cookies-from-browser".to_owned(), "firefox".to_owned()],
             ..config
         };
-        assert!(!needs_watch_later_hint(&cookie_config, url, None));
+        assert!(!needs_auth_hint(&cookie_config, history, None));
     }
 
     #[test]

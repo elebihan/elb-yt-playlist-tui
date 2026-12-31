@@ -13,6 +13,7 @@ use ratatui::widgets::ListState;
 
 use crate::models::{Playlist, Video};
 use crate::search::SearchIndex;
+use crate::sources::{self, PlaylistSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -61,6 +62,12 @@ pub enum Action {
     Play(String),
     OpenUrl(String),
     CopyUrl(String),
+    LoadPlaylist(PlaylistSource),
+}
+
+struct PlaylistPicker {
+    selected: usize,
+    list_state: ListState,
 }
 
 pub struct App {
@@ -74,6 +81,8 @@ pub struct App {
     sort: SortOrder,
     show_help: bool,
     status: Option<String>,
+    loaded: bool,
+    playlist_picker: Option<PlaylistPicker>,
 }
 
 impl App {
@@ -97,7 +106,37 @@ impl App {
             sort: SortOrder::Playlist,
             show_help: false,
             status: None,
+            loaded: true,
+            playlist_picker: None,
         }
+    }
+
+    pub fn empty() -> Self {
+        let mut app = Self::new(Playlist {
+            id: String::new(),
+            title: String::new(),
+            videos: Vec::new(),
+        });
+        app.loaded = false;
+        app
+    }
+
+    pub fn has_playlist(&self) -> bool {
+        self.loaded
+    }
+
+    pub fn set_playlist(&mut self, playlist: Playlist) {
+        self.index = SearchIndex::build(&playlist.videos);
+        self.playlist = playlist;
+        self.loaded = true;
+        self.query.clear();
+        self.sort = SortOrder::Playlist;
+        self.results = self.index.search("");
+        self.sort_results();
+        self.reset_selection();
+        self.show_help = false;
+        self.playlist_picker = None;
+        self.status = None;
     }
 
     pub fn playlist(&self) -> &Playlist {
@@ -127,6 +166,28 @@ impl App {
 
     pub fn show_help(&self) -> bool {
         self.show_help
+    }
+
+    pub fn playlist_picker_open(&self) -> bool {
+        self.playlist_picker.is_some()
+    }
+
+    pub fn playlist_picker_state_mut(&mut self) -> Option<&mut ListState> {
+        self.playlist_picker
+            .as_mut()
+            .map(|picker| &mut picker.list_state)
+    }
+
+    pub fn open_playlist_picker(&mut self) {
+        let mut list_state = ListState::default();
+        if !sources::all().is_empty() {
+            list_state.select(Some(0));
+        }
+        self.playlist_picker = Some(PlaylistPicker {
+            selected: 0,
+            list_state,
+        });
+        self.show_help = false;
     }
 
     pub fn status(&self) -> Option<&str> {
@@ -207,6 +268,9 @@ impl App {
                 _ => {}
             }
             return Action::None;
+        }
+        if self.playlist_picker.is_some() {
+            return self.handle_picker_key(key);
         }
         match self.focus {
             Focus::Search => self.handle_search_key(key, ctrl),
@@ -321,12 +385,86 @@ impl App {
                 self.cycle_sort();
                 Action::None
             }
+            KeyCode::Char('p') => {
+                self.open_playlist_picker();
+                Action::None
+            }
             KeyCode::Char('r') => {
                 self.status = Some("Sync is not implemented".to_owned());
                 Action::None
             }
             _ => Action::None,
         }
+    }
+
+    fn handle_picker_key(&mut self, key: KeyEvent) -> Action {
+        match key.code {
+            KeyCode::Char('q') => Action::Quit,
+            KeyCode::Esc | KeyCode::Char('p') => {
+                self.playlist_picker = None;
+                Action::None
+            }
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.move_picker_selection(1);
+                Action::None
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.move_picker_selection(-1);
+                Action::None
+            }
+            KeyCode::Char('g') | KeyCode::Home => {
+                self.select_picker(0);
+                Action::None
+            }
+            KeyCode::Char('G') | KeyCode::End => {
+                let last = sources::all().len().saturating_sub(1);
+                self.select_picker(last);
+                Action::None
+            }
+            KeyCode::PageDown => {
+                self.move_picker_selection(10);
+                Action::None
+            }
+            KeyCode::PageUp => {
+                self.move_picker_selection(-10);
+                Action::None
+            }
+            KeyCode::Enter => {
+                let source = self
+                    .playlist_picker
+                    .as_ref()
+                    .and_then(|picker| sources::all().get(picker.selected).copied());
+                self.playlist_picker = None;
+                source.map_or(Action::None, Action::LoadPlaylist)
+            }
+            _ => Action::None,
+        }
+    }
+
+    fn move_picker_selection(&mut self, offset: isize) {
+        let Some(picker) = self.playlist_picker.as_mut() else {
+            return;
+        };
+        let len = sources::all().len();
+        if len == 0 {
+            return;
+        }
+        let max = len.saturating_sub(1);
+        let next = picker.selected.saturating_add_signed(offset).min(max);
+        picker.selected = next;
+        picker.list_state.select(Some(next));
+    }
+
+    fn select_picker(&mut self, index: usize) {
+        let Some(picker) = self.playlist_picker.as_mut() else {
+            return;
+        };
+        let len = sources::all().len();
+        if len == 0 {
+            return;
+        }
+        picker.selected = index.min(len.saturating_sub(1));
+        picker.list_state.select(Some(picker.selected));
     }
 
     fn play_selected(&mut self) -> Action {
@@ -389,6 +527,7 @@ fn compare_duration(videos: &[Video], left: usize, right: usize, descending: boo
 mod tests {
     use super::{Action, App, Focus, SortOrder};
     use crate::models::{Playlist, Video};
+    use crate::sources;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn key(code: KeyCode) -> KeyEvent {
@@ -519,6 +658,59 @@ mod tests {
         assert_eq!(app.selected(), 0);
         assert_eq!(app.list_state_mut().offset(), 0);
         assert_eq!(app.status(), Some("Back to playlist order"));
+    }
+
+    #[test]
+    fn playlist_picker_selects_builtin_source() {
+        let mut app = App::new(sample_playlist());
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Char('p')));
+        assert!(app.playlist_picker_open());
+
+        let action = app.handle_key(key(KeyCode::Enter));
+        let expected = sources::all().first().copied().expect("builtin source");
+        assert_eq!(action, Action::LoadPlaylist(expected));
+        assert!(!app.playlist_picker_open());
+    }
+
+    #[test]
+    fn playlist_picker_moves_to_second_source() {
+        let mut app = App::new(sample_playlist());
+        app.open_playlist_picker();
+        app.handle_key(key(KeyCode::Char('j')));
+        let action = app.handle_key(key(KeyCode::Enter));
+        let expected = sources::all().get(1).copied().expect("second source");
+        assert_eq!(action, Action::LoadPlaylist(expected));
+    }
+
+    #[test]
+    fn playlist_picker_selects_liked_videos() {
+        let mut app = App::new(sample_playlist());
+        app.open_playlist_picker();
+        app.handle_key(key(KeyCode::Char('G')));
+        let action = app.handle_key(key(KeyCode::Enter));
+        let expected = sources::all().last().copied().expect("last source");
+        assert_eq!(expected.name, "Liked videos");
+        assert_eq!(action, Action::LoadPlaylist(expected));
+    }
+
+    #[test]
+    fn playlist_picker_closes_with_escape() {
+        let mut app = App::new(sample_playlist());
+        app.open_playlist_picker();
+        assert!(app.playlist_picker_open());
+        app.handle_key(key(KeyCode::Esc));
+        assert!(!app.playlist_picker_open());
+    }
+
+    #[test]
+    fn set_playlist_replaces_empty_state() {
+        let mut app = App::empty();
+        assert!(!app.has_playlist());
+        app.set_playlist(sample_playlist());
+        assert!(app.has_playlist());
+        assert_eq!(app.playlist().title, "Watch later");
+        assert_eq!(app.results().len(), 3);
     }
 
     #[test]
