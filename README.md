@@ -38,6 +38,8 @@ yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
 `yt-dlp` does not read browser cookies automatically; Watch Later and private playlists require
 this option (or the config setting). With no URL or `--import`, the TUI starts with the playlist
 picker open; it lists the built-in **Watch Later**, **History**, and **Liked videos** playlists.
+Loaded playlists are cached in memory for the current session so switching back to a source is
+instant; restart the application to refresh cached playlists.
 
 ## Thumbnail preview
 

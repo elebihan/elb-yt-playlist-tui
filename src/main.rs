@@ -19,6 +19,7 @@ mod thumbnail;
 mod ui;
 mod yt_dlp;
 
+use std::collections::HashMap;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -28,6 +29,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use config::Config;
+use models::Playlist;
 use sources::PlaylistSource;
 use thumbnail::Thumbnails;
 
@@ -95,6 +97,7 @@ fn event_loop(
     let loader = yt_dlp::Loader::new(config.yt_dlp.clone(), cookies_from_browser)
         .context("failed to start playlist loader")?;
     let mut pending_source: Option<PlaylistSource> = None;
+    let mut playlist_cache: HashMap<String, Playlist> = HashMap::new();
 
     let mut dirty = true;
     loop {
@@ -106,6 +109,7 @@ fn event_loop(
             match loaded.result {
                 Ok(playlist) => {
                     let count = playlist.videos.len();
+                    playlist_cache.insert(loaded.source.url.to_owned(), playlist.clone());
                     app.set_playlist(playlist);
                     app.set_status(format!("Loaded {} ({count} videos)", loaded.source.name));
                 }
@@ -174,7 +178,12 @@ fn event_loop(
                 dirty = true;
             }
             Action::LoadPlaylist(source) => {
-                if loader.load(source) {
+                if let Some(playlist) = playlist_cache.get(source.url).cloned() {
+                    let count = playlist.videos.len();
+                    pending_source = None;
+                    app.set_playlist(playlist);
+                    app.set_status(format!("Loaded {} ({count} videos, cached)", source.name));
+                } else if loader.load(source) {
                     pending_source = Some(source);
                     app.set_status(format!("Loading {}...", source.name));
                 } else {
