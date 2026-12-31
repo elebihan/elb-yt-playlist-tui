@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use ratatui::layout::{Constraint, Direction, Layout, Rect, Size};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 use ratatui_image::{Resize, StatefulImage};
 
@@ -177,12 +177,23 @@ fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let (playlist, results, list_state) = app.list_parts();
+    let capacity = usize::from(area.height.saturating_sub(2)) / 2;
+    let selected = list_state.selected().unwrap_or(0);
+    let (offset, end) = visible_range(selected, list_state.offset(), results.len(), capacity);
+    *list_state.offset_mut() = offset;
+
     let videos = &playlist.videos;
-    let items: Vec<ListItem> = results
+    let visible = results.get(offset..end).unwrap_or(&[]);
+    let items: Vec<ListItem> = visible
         .iter()
         .filter_map(|&index| videos.get(index))
         .map(result_item)
         .collect();
+
+    let mut view_state = ListState::default();
+    if end > offset {
+        view_state.select(Some(selected.saturating_sub(offset)));
+    }
 
     let list = List::new(items)
         .block(block)
@@ -192,7 +203,24 @@ fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
                 .bg(Color::DarkGray),
         );
-    frame.render_stateful_widget(list, area, list_state);
+    frame.render_stateful_widget(list, area, &mut view_state);
+}
+
+fn visible_range(selected: usize, offset: usize, len: usize, capacity: usize) -> (usize, usize) {
+    if len == 0 || capacity == 0 {
+        return (0, 0);
+    }
+    let selected = selected.min(len.saturating_sub(1));
+    let mut start = offset.min(len.saturating_sub(1));
+    if selected < start {
+        start = selected;
+    }
+    if selected >= start.saturating_add(capacity) {
+        start = selected.saturating_add(1).saturating_sub(capacity);
+    }
+    start = start.min(len.saturating_sub(capacity));
+    let end = start.saturating_add(capacity).min(len);
+    (start, end)
 }
 
 fn draw_preview(frame: &mut Frame, thumbnails: &mut Thumbnails, area: Rect) {
@@ -358,4 +386,24 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(help, popup_area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_range;
+
+    #[test]
+    fn visible_range_keeps_selection_in_view() {
+        assert_eq!(visible_range(3, 0, 20, 5), (0, 5));
+        assert_eq!(visible_range(5, 0, 20, 5), (1, 6));
+        assert_eq!(visible_range(2, 4, 20, 5), (2, 7));
+        assert_eq!(visible_range(19, 0, 20, 5), (15, 20));
+    }
+
+    #[test]
+    fn visible_range_handles_short_lists_and_empty_space() {
+        assert_eq!(visible_range(0, 0, 0, 5), (0, 0));
+        assert_eq!(visible_range(2, 0, 3, 5), (0, 3));
+        assert_eq!(visible_range(2, 0, 10, 0), (0, 0));
+    }
 }
