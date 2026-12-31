@@ -1,31 +1,39 @@
 # elb-yt-playlist-tui
 
-Terminal UI to search a **Watch Later** playlist exported from `yt-dlp` and play videos with
-`mpv`. This initial scaffold only supports the offline yt-dlp JSON export (OAuth, live fetching, and
-other export formats are not implemented yet).
+Terminal UI to search a YouTube playlist (Watch Later or any playlist `yt-dlp` can read) and play
+videos with `mpv`. Playlists can be fetched live with `yt-dlp` or imported from an offline yt-dlp
+JSON export.
 
 ## Prerequisites
 
 - Rust toolchain
-- `mpv` and `yt-dlp` on `PATH` for playback (`mpv` uses `yt-dlp` to stream YouTube URLs)
-- A Netscape `cookies.txt` signed in to your YouTube account (for exporting Watch Later)
-
-## Export Watch Later
-
-```bash
-yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
-  "https://www.youtube.com/playlist?list=WL" > wl.json
-```
+- `mpv` and `yt-dlp` on `PATH` (`yt-dlp` fetches live playlists and lets `mpv` stream YouTube URLs)
+- A browser signed in to YouTube (for Watch Later or private playlists via
+  `--cookies-from-browser`, or a Netscape `cookies.txt` for offline exports)
 
 ## Run
 
 ```bash
+# Fetch a playlist live with yt-dlp
+cargo run -- "https://www.youtube.com/playlist?list=PL..."
+
+# Watch Later or other private playlists using browser cookies
+cargo run -- --cookies-from-browser firefox \
+  "https://www.youtube.com/playlist?list=WL"
+
+# Import an offline yt-dlp JSON export
+yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
+  "https://www.youtube.com/playlist?list=WL" > wl.json
 cargo run -- --import wl.json
 
-# or read from stdin
+# or read yt-dlp JSON from stdin
 yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
   "https://www.youtube.com/playlist?list=WL" | cargo run
 ```
+
+`--cookies-from-browser` overrides `[yt_dlp] cookies_from_browser` from the config file.
+`yt-dlp` does not read browser cookies automatically; Watch Later and private playlists require
+this option (or the config setting).
 
 ## Thumbnail preview
 
@@ -62,7 +70,7 @@ In **results mode**:
 | `c` | Copy URL (OSC 52) |
 | `s` | Cycle sort: playlist order → duration ascending → duration descending |
 | `/` or `i` | Focus search |
-| `r` | Sync (not available in this offline-only build) |
+| `r` | Sync (not implemented) |
 | `?` | Help overlay |
 | `q` / `Ctrl+C` | Quit |
 
@@ -80,6 +88,11 @@ command = "xdg-open"
 
 [thumbnail]
 protocol = "halfblocks" # halfblocks (default), auto, kitty, sixel, iterm2
+
+[yt_dlp]
+command = "yt-dlp"
+args = []
+cookies_from_browser = "firefox" # optional, e.g. "firefox", "chrome", "firefox:default"
 ```
 
 ## Exit codes
@@ -87,9 +100,9 @@ protocol = "halfblocks" # halfblocks (default), auto, kitty, sixel, iterm2
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Runtime/config/terminal error |
+| 1 | Runtime/config/terminal/external-command error (including `yt-dlp` failures) |
 | 2 | CLI usage error |
-| 3 | Import file missing, malformed, or not a yt-dlp playlist JSON |
+| 3 | Import file missing, malformed JSON, unsupported schema, or not a yt-dlp playlist JSON |
 
 ## License
 

@@ -24,13 +24,21 @@ pub enum Error {
     Usage(String),
 }
 
-/// Search a Watch Later playlist exported from yt-dlp and play results with mpv.
+/// Search a playlist fetched with yt-dlp or exported as JSON and play results with mpv.
 #[derive(Debug, Parser)]
 #[command(name = "elb-yt-playlist-tui", version, about)]
 pub struct Cli {
+    /// Playlist URL to fetch live with yt-dlp
+    #[arg(value_name = "URL", conflicts_with = "import")]
+    pub url: Option<String>,
+
     /// yt-dlp playlist JSON file to import (reads stdin when omitted)
     #[arg(short, long, value_name = "PATH")]
     pub import: Option<PathBuf>,
+
+    /// Browser to read cookies from for yt-dlp (e.g. firefox)
+    #[arg(long, value_name = "BROWSER", requires = "url")]
+    pub cookies_from_browser: Option<String>,
 
     /// Configuration file (default: user config path)
     #[arg(short, long, value_name = "PATH")]
@@ -47,7 +55,8 @@ impl Cli {
         }
         if io::stdin().is_terminal() {
             return Err(Error::Usage(
-                "provide --import <path> or pipe a yt-dlp playlist JSON on stdin".to_owned(),
+                "provide a playlist URL, --import <path>, or pipe yt-dlp playlist JSON on stdin"
+                    .to_owned(),
             )
             .into());
         }
@@ -61,4 +70,39 @@ impl Cli {
 
 pub fn build_cli() -> Cli {
     Cli::parse()
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::Cli;
+
+    #[test]
+    fn parses_playlist_url_and_browser_cookies() {
+        let cli = Cli::try_parse_from([
+            "elb-yt-playlist-tui",
+            "--cookies-from-browser",
+            "firefox",
+            "https://www.youtube.com/playlist?list=WL",
+        ])
+        .expect("CLI should accept URL and cookie option");
+        assert_eq!(
+            cli.url.as_deref(),
+            Some("https://www.youtube.com/playlist?list=WL")
+        );
+        assert_eq!(cli.import, None);
+        assert_eq!(cli.cookies_from_browser.as_deref(), Some("firefox"));
+    }
+
+    #[test]
+    fn rejects_url_with_import_flag() {
+        let result = Cli::try_parse_from([
+            "elb-yt-playlist-tui",
+            "--import",
+            "wl.json",
+            "https://www.youtube.com/playlist?list=WL",
+        ]);
+        assert!(result.is_err());
+    }
 }

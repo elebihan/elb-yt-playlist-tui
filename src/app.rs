@@ -322,7 +322,7 @@ impl App {
                 Action::None
             }
             KeyCode::Char('r') => {
-                self.status = Some("Sync is not available in this offline-only build".to_owned());
+                self.status = Some("Sync is not implemented".to_owned());
                 Action::None
             }
             _ => Action::None,
