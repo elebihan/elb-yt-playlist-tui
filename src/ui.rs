@@ -324,7 +324,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let hint = match app.focus() {
         Focus::Search => "Enter play · Esc clear/results · Tab results · ? help · Ctrl+C quit",
         Focus::Results => {
-            "j/k move · Enter play · p playlists · o browser · c copy · s sort · ? help · q quit"
+            "j/k move · Enter play · p playlists · r sync · o browser · c copy · s sort · ? help · q quit"
         }
     };
     let counts = if app.has_playlist() {
@@ -426,7 +426,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         Line::from("  s                  sort: duration asc/desc/playlist"),
         Line::from("  p                  open playlist picker"),
         Line::from("  / or i             focus search"),
-        Line::from("  r                  sync (not implemented)"),
+        Line::from("  r                  sync current source (bypass cache)"),
         Line::from("  ?                  toggle this help"),
         Line::from("  q / Ctrl+C         quit"),
         Line::from(""),

@@ -113,10 +113,12 @@ Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt
   moves to Results. In Search focus printable keys edit the query, so `q` types `q`.
 - In **Results** focus: `j/k`, `g/G`, arrows/Page keys move; `Enter` plays via `mpv`; `o` opens
   browser; `c` copies URL (OSC 52); `s` cycles playlist/duration sort; `p` opens the playlist
-  picker (`j/k`, `Enter`, `Esc`); `/` or `i` focuses Search; `?` toggles help; `q` quits.
+  picker (`j/k`, `Enter`, `Esc`); `r` force-syncs the current picker source; `/` or `i` focuses
+  Search; `?` toggles help; `q` quits.
 - Playlists loaded through the picker are cached in memory for the current session and on disk
   under the XDG cache directory with a 15-minute freshness window; stale cache is used as a
-  fallback when a refresh fails. Failures are not cached.
+  fallback when a refresh fails. Failures are not cached. `r` bypasses both caches for the
+  current picker source and preserves query, sort, and selected video where possible.
 - `Ctrl+C` quits from any mode/focus.
 - `App::handle_key` returns an `Action`; rendering in `ui::draw` must not mutate domain state.
   Key handling and state transitions must be testable without a real terminal.
