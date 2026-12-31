@@ -13,11 +13,13 @@ mod import;
 mod models;
 mod player;
 mod search;
+mod sources;
 mod terminal;
 mod thumbnail;
 mod ui;
 mod yt_dlp;
 
+use std::io::IsTerminal;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -26,6 +28,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use config::Config;
+use sources::PlaylistSource;
 use thumbnail::Thumbnails;
 
 fn main() -> ExitCode {
@@ -46,33 +49,74 @@ fn main() -> ExitCode {
 
 fn run(cli: &cli::Cli) -> Result<()> {
     let config = Config::load(cli.config.as_deref())?;
-    let input = if let Some(url) = cli.url.as_deref() {
-        let cookies = cli
-            .cookies_from_browser
-            .as_deref()
-            .or(config.yt_dlp.cookies_from_browser.as_deref());
-        yt_dlp::fetch_json(&config.yt_dlp, url, cookies)
-            .context("failed to fetch playlist with yt-dlp")?
+    let cookies_from_browser = cli
+        .cookies_from_browser
+        .clone()
+        .or_else(|| config.yt_dlp.cookies_from_browser.clone());
+    let playlist = if let Some(url) = cli.url.as_deref() {
+        let input = yt_dlp::fetch_json(&config.yt_dlp, url, cookies_from_browser.as_deref())
+            .context("failed to fetch playlist with yt-dlp")?;
+        Some(
+            import::parse_yt_dlp_playlist(&input)
+                .map_err(|err| -> anyhow::Error { cli::Error::Input(err.to_string()).into() })?,
+        )
+    } else if cli.import.is_some() || !std::io::stdin().is_terminal() {
+        let input = cli.input()?;
+        Some(
+            import::parse_yt_dlp_playlist(&input)
+                .map_err(|err| -> anyhow::Error { cli::Error::Input(err.to_string()).into() })?,
+        )
     } else {
-        cli.input()?
+        None
     };
-    let playlist = import::parse_yt_dlp_playlist(&input)
-        .map_err(|err| -> anyhow::Error { cli::Error::Input(err.to_string()).into() })?;
 
-    let mut app = App::new(playlist);
+    let mut app = if let Some(playlist) = playlist {
+        App::new(playlist)
+    } else {
+        let mut app = App::empty();
+        app.open_playlist_picker();
+        app
+    };
     let mut terminal = terminal::init().context("failed to initialize terminal")?;
-    let result = event_loop(&mut terminal, &mut app, &config);
+    let result = event_loop(&mut terminal, &mut app, &config, cookies_from_browser);
     let restore_result = terminal::restore().context("failed to restore terminal");
     result.and(restore_result)
 }
 
-fn event_loop(terminal: &mut terminal::Tui, app: &mut App, config: &Config) -> Result<()> {
+fn event_loop(
+    terminal: &mut terminal::Tui,
+    app: &mut App,
+    config: &Config,
+    cookies_from_browser: Option<String>,
+) -> Result<()> {
     let picker = thumbnail::picker(config.thumbnail.protocol);
     let mut thumbnails = Thumbnails::new(thumbnail::default_cache_dir(), picker)
         .context("failed to start thumbnail loader")?;
+    let loader = yt_dlp::Loader::new(config.yt_dlp.clone(), cookies_from_browser)
+        .context("failed to start playlist loader")?;
+    let mut pending_source: Option<PlaylistSource> = None;
 
     let mut dirty = true;
     loop {
+        while let Some(loaded) = loader.poll() {
+            if pending_source != Some(loaded.source) {
+                continue;
+            }
+            pending_source = None;
+            match loaded.result {
+                Ok(playlist) => {
+                    let count = playlist.videos.len();
+                    app.set_playlist(playlist);
+                    app.set_status(format!("Loaded {} ({count} videos)", loaded.source.name));
+                }
+                Err(err) => app.set_status(format!(
+                    "Failed to load {}: {}",
+                    loaded.source.name,
+                    single_line(&err)
+                )),
+            }
+            dirty = true;
+        }
         if thumbnails.show(app.selected_video()) {
             dirty = true;
         }
@@ -129,6 +173,19 @@ fn event_loop(terminal: &mut terminal::Tui, app: &mut App, config: &Config) -> R
                 }
                 dirty = true;
             }
+            Action::LoadPlaylist(source) => {
+                if loader.load(source) {
+                    pending_source = Some(source);
+                    app.set_status(format!("Loading {}...", source.name));
+                } else {
+                    app.set_status(format!("Failed to start loading {}", source.name));
+                }
+                dirty = true;
+            }
         }
     }
+}
+
+fn single_line(message: &str) -> String {
+    message.split_whitespace().collect::<Vec<_>>().join(" ")
 }

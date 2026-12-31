@@ -8,10 +8,15 @@
 
 use std::io;
 use std::process::{Command, ExitStatus};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
 
 use thiserror::Error;
 
 use crate::config::YtDlpConfig;
+use crate::import;
+use crate::models::Playlist;
+use crate::sources::PlaylistSource;
 
 const WATCH_LATER_HINT: &str = "hint: Watch Later requires YouTube authentication; \
      pass --cookies-from-browser firefox (or set [yt_dlp] cookies_from_browser in config)";
@@ -30,6 +35,67 @@ pub enum Error {
         status: ExitStatus,
         message: String,
     },
+}
+
+pub struct Loaded {
+    pub source: PlaylistSource,
+    pub result: Result<Playlist, String>,
+}
+
+pub struct Loader {
+    request_tx: Sender<PlaylistSource>,
+    response_rx: Receiver<Loaded>,
+}
+
+impl Loader {
+    pub fn new(config: YtDlpConfig, cookies_from_browser: Option<String>) -> io::Result<Self> {
+        let (request_tx, request_rx) = mpsc::channel::<PlaylistSource>();
+        let (response_tx, response_rx) = mpsc::channel::<Loaded>();
+        thread::Builder::new()
+            .name("playlist-loader".to_owned())
+            .spawn(move || {
+                worker(
+                    &config,
+                    cookies_from_browser.as_deref(),
+                    &request_rx,
+                    &response_tx,
+                );
+            })?;
+        Ok(Self {
+            request_tx,
+            response_rx,
+        })
+    }
+
+    pub fn load(&self, source: PlaylistSource) -> bool {
+        self.request_tx.send(source).is_ok()
+    }
+
+    pub fn poll(&self) -> Option<Loaded> {
+        self.response_rx.try_recv().ok()
+    }
+}
+
+fn worker(
+    config: &YtDlpConfig,
+    cookies_from_browser: Option<&str>,
+    requests: &Receiver<PlaylistSource>,
+    responses: &Sender<Loaded>,
+) {
+    while let Ok(mut source) = requests.recv() {
+        while let Ok(newer) = requests.try_recv() {
+            source = newer;
+        }
+        let result = fetch_json(config, source.url, cookies_from_browser)
+            .map_err(|err| err.to_string())
+            .and_then(|json| {
+                import::parse_yt_dlp_playlist(&json)
+                    .map_err(|err| format!("invalid playlist JSON: {err}"))
+            });
+        if responses.send(Loaded { source, result }).is_err() {
+            break;
+        }
+    }
 }
 
 pub fn build_command(

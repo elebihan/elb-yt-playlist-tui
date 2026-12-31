@@ -17,6 +17,7 @@ use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{App, Focus};
 use crate::models::Video;
+use crate::sources;
 use crate::thumbnail::{State as ThumbnailState, Thumbnails};
 
 pub fn draw(frame: &mut Frame, app: &mut App, thumbnails: &mut Thumbnails) {
@@ -46,6 +47,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, thumbnails: &mut Thumbnails) {
 
     if app.show_help() {
         draw_help(frame, area);
+    }
+    if app.playlist_picker_open() {
+        draw_playlist_picker(frame, app);
     }
 }
 
@@ -154,6 +158,19 @@ fn split_results_area(area: Rect) -> (Rect, Option<Rect>) {
 }
 
 fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
+    if !app.has_playlist() {
+        let block = Block::default().borders(Borders::ALL).title(" Playlists ");
+        let message = match app.focus() {
+            Focus::Search => "No playlist loaded. Press Esc, then p to open the playlist picker.",
+            Focus::Results => "No playlist loaded. Press p to open the playlist picker.",
+        };
+        let paragraph = Paragraph::new(message)
+            .style(Style::default().fg(Color::DarkGray))
+            .block(block)
+            .wrap(Wrap { trim: true });
+        frame.render_widget(paragraph, area);
+        return;
+    }
     let title = match app.sort().label() {
         Some(label) => format!(
             " {} ({} videos · {label}) ",
@@ -307,14 +324,18 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let hint = match app.focus() {
         Focus::Search => "Enter play · Esc clear/results · Tab results · ? help · Ctrl+C quit",
         Focus::Results => {
-            "j/k move · Enter play · o browser · c copy · s sort · / search · ? help · q quit"
+            "j/k move · Enter play · p playlists · o browser · c copy · s sort · ? help · q quit"
         }
     };
-    let counts = format!(
-        "{} videos · {} shown",
-        app.playlist().videos.len(),
-        app.results().len()
-    );
+    let counts = if app.has_playlist() {
+        format!(
+            "{} videos · {} shown",
+            app.playlist().videos.len(),
+            app.results().len()
+        )
+    } else {
+        "No playlist loaded".to_owned()
+    };
 
     let line = if let Some(status) = app.status() {
         Line::from(vec![
@@ -330,6 +351,38 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         ])
     };
     frame.render_widget(Paragraph::new(line), area);
+}
+
+fn draw_playlist_picker(frame: &mut Frame, app: &mut App) {
+    let area = frame.area();
+    let available = sources::all();
+    let rows = u16::try_from(available.len()).unwrap_or(u16::MAX);
+    let height = rows.saturating_add(2).min(area.height);
+    let width = area.width.min(48);
+    let x = area.x + area.width.saturating_sub(width) / 2;
+    let y = area.y + area.height.saturating_sub(height) / 2;
+    let popup = Rect::new(x, y, width, height);
+
+    frame.render_widget(Clear, popup);
+    let items: Vec<ListItem> = available
+        .iter()
+        .map(|source| ListItem::new(source.name))
+        .collect();
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(" Playlists (Enter select, Esc close) "),
+        )
+        .highlight_symbol("> ")
+        .highlight_style(
+            Style::default()
+                .add_modifier(Modifier::BOLD)
+                .bg(Color::DarkGray),
+        );
+    if let Some(state) = app.playlist_picker_state_mut() {
+        frame.render_stateful_widget(list, popup, state);
+    }
 }
 
 fn draw_help(frame: &mut Frame, area: Rect) {
@@ -371,6 +424,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         Line::from("  o                  open in browser"),
         Line::from("  c                  copy video URL (OSC 52)"),
         Line::from("  s                  sort: duration asc/desc/playlist"),
+        Line::from("  p                  open playlist picker"),
         Line::from("  / or i             focus search"),
         Line::from("  r                  sync (not implemented)"),
         Line::from("  ?                  toggle this help"),

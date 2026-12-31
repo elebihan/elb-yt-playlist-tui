@@ -37,7 +37,7 @@ pub struct Cli {
     pub import: Option<PathBuf>,
 
     /// Browser to read cookies from for yt-dlp (e.g. firefox)
-    #[arg(long, value_name = "BROWSER", requires = "url")]
+    #[arg(long, value_name = "BROWSER")]
     pub cookies_from_browser: Option<String>,
 
     /// Configuration file (default: user config path)
@@ -92,6 +92,14 @@ mod tests {
             Some("https://www.youtube.com/playlist?list=WL")
         );
         assert_eq!(cli.import, None);
+        assert_eq!(cli.cookies_from_browser.as_deref(), Some("firefox"));
+    }
+
+    #[test]
+    fn parses_browser_cookies_without_url_for_picker() {
+        let cli = Cli::try_parse_from(["elb-yt-playlist-tui", "--cookies-from-browser", "firefox"])
+            .expect("CLI should accept cookie option without URL");
+        assert_eq!(cli.url, None);
         assert_eq!(cli.cookies_from_browser.as_deref(), Some("firefox"));
     }
 

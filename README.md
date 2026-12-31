@@ -14,7 +14,10 @@ JSON export.
 ## Run
 
 ```bash
-# Fetch a playlist live with yt-dlp
+# Start with the playlist picker and choose Watch Later
+cargo run -- --cookies-from-browser firefox
+
+# Fetch any playlist live with yt-dlp
 cargo run -- "https://www.youtube.com/playlist?list=PL..."
 
 # Watch Later or other private playlists using browser cookies
@@ -33,7 +36,8 @@ yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
 
 `--cookies-from-browser` overrides `[yt_dlp] cookies_from_browser` from the config file.
 `yt-dlp` does not read browser cookies automatically; Watch Later and private playlists require
-this option (or the config setting).
+this option (or the config setting). With no URL or `--import`, the TUI starts with the playlist
+picker open; currently it lists the built-in **Watch Later** playlist.
 
 ## Thumbnail preview
 
@@ -69,6 +73,7 @@ In **results mode**:
 | `o` | Open in browser |
 | `c` | Copy URL (OSC 52) |
 | `s` | Cycle sort: playlist order → duration ascending → duration descending |
+| `p` | Open playlist picker (`j`/`k`, `Enter`, `Esc`) |
 | `/` or `i` | Focus search |
 | `r` | Sync (not implemented) |
 | `?` | Help overlay |
