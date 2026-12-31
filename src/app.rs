@@ -741,22 +741,29 @@ mod tests {
     #[test]
     fn sync_preserves_query_sort_and_selected_video() {
         let mut app = App::new(sample_playlist());
+        type_text(&mut app, "o");
+        assert_eq!(app.query(), "o");
         app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Char('s')));
+        app.handle_key(key(KeyCode::Char('s')));
+        assert_eq!(app.sort(), SortOrder::DurationDescending);
         app.handle_key(key(KeyCode::Char('j')));
         assert_eq!(
             app.selected_video().map(|video| video.id.as_str()),
-            Some("two")
+            Some("one")
         );
 
         let mut updated = sample_playlist();
         updated.videos.rotate_right(1);
         app.sync_playlist(updated);
 
+        assert_eq!(app.query(), "o");
+        assert_eq!(app.sort(), SortOrder::DurationDescending);
         assert_eq!(
             app.selected_video().map(|video| video.id.as_str()),
-            Some("two")
+            Some("one")
         );
-        assert_eq!(app.selected(), 2);
+        assert_eq!(app.selected(), 1);
     }
 
     #[test]
