@@ -7,6 +7,7 @@
 //
 
 use std::io;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -16,6 +17,7 @@ use thiserror::Error;
 use crate::config::YtDlpConfig;
 use crate::import;
 use crate::models::Playlist;
+use crate::playlist_cache;
 use crate::sources::PlaylistSource;
 
 const AUTH_HINT: &str = "hint: this playlist requires YouTube authentication; \
@@ -40,6 +42,7 @@ pub enum Error {
 pub struct Loaded {
     pub source: PlaylistSource,
     pub result: Result<Playlist, String>,
+    pub cached: bool,
 }
 
 pub struct Loader {
@@ -48,7 +51,11 @@ pub struct Loader {
 }
 
 impl Loader {
-    pub fn new(config: YtDlpConfig, cookies_from_browser: Option<String>) -> io::Result<Self> {
+    pub fn new(
+        config: YtDlpConfig,
+        cookies_from_browser: Option<String>,
+        cache_dir: PathBuf,
+    ) -> io::Result<Self> {
         let (request_tx, request_rx) = mpsc::channel::<PlaylistSource>();
         let (response_tx, response_rx) = mpsc::channel::<Loaded>();
         thread::Builder::new()
@@ -57,6 +64,7 @@ impl Loader {
                 worker(
                     &config,
                     cookies_from_browser.as_deref(),
+                    &cache_dir,
                     &request_rx,
                     &response_tx,
                 );
@@ -79,6 +87,7 @@ impl Loader {
 fn worker(
     config: &YtDlpConfig,
     cookies_from_browser: Option<&str>,
+    cache_dir: &Path,
     requests: &Receiver<PlaylistSource>,
     responses: &Sender<Loaded>,
 ) {
@@ -86,15 +95,52 @@ fn worker(
         while let Ok(newer) = requests.try_recv() {
             source = newer;
         }
-        let result = fetch_json(config, source.url, cookies_from_browser)
-            .map_err(|err| err.to_string())
-            .and_then(|json| {
-                import::parse_yt_dlp_playlist(&json)
-                    .map_err(|err| format!("invalid playlist JSON: {err}"))
-            });
-        if responses.send(Loaded { source, result }).is_err() {
+        let (result, cached) = load_source(config, cookies_from_browser, cache_dir, source);
+        if responses
+            .send(Loaded {
+                source,
+                result,
+                cached,
+            })
+            .is_err()
+        {
             break;
         }
+    }
+}
+
+fn load_source(
+    config: &YtDlpConfig,
+    cookies_from_browser: Option<&str>,
+    cache_dir: &Path,
+    source: PlaylistSource,
+) -> (Result<Playlist, String>, bool) {
+    let cached = playlist_cache::read(cache_dir, source, playlist_cache::TTL)
+        .ok()
+        .flatten();
+    let cached_playlist = cached
+        .as_ref()
+        .and_then(|entry| import::parse_yt_dlp_playlist(&entry.json).ok());
+    if let Some(entry) = &cached {
+        if entry.fresh {
+            if let Some(playlist) = cached_playlist {
+                return (Ok(playlist), true);
+            }
+        }
+    }
+
+    match fetch_json(config, source.url, cookies_from_browser) {
+        Ok(json) => match import::parse_yt_dlp_playlist(&json) {
+            Ok(playlist) => {
+                let _ = playlist_cache::write(cache_dir, source, &json);
+                (Ok(playlist), false)
+            }
+            Err(err) => (Err(format!("invalid playlist JSON: {err}")), false),
+        },
+        Err(err) => cached_playlist.map_or_else(
+            || (Err(err.to_string()), false),
+            |playlist| (Ok(playlist), true),
+        ),
     }
 }
 
@@ -170,8 +216,12 @@ fn needs_auth_hint(config: &YtDlpConfig, url: &str, cookies_from_browser: Option
 
 #[cfg(test)]
 mod tests {
-    use super::{build_command, needs_auth_hint};
+    use std::fs;
+
+    use super::{build_command, load_source, needs_auth_hint};
     use crate::config::YtDlpConfig;
+    use crate::playlist_cache;
+    use crate::sources::PlaylistSource;
 
     fn args(command: &std::process::Command) -> Vec<String> {
         command
@@ -222,6 +272,40 @@ mod tests {
             ..config
         };
         assert!(!needs_auth_hint(&cookie_config, history, None));
+    }
+
+    #[test]
+    fn uses_fresh_disk_cache_before_invoking_yt_dlp() {
+        let source = PlaylistSource {
+            name: "Test",
+            key: "loader_test",
+            url: "https://example.test/playlist",
+        };
+        let cache_dir = std::env::temp_dir().join(format!(
+            "elb-yt-playlist-tui-loader-test-{}",
+            std::process::id()
+        ));
+        if cache_dir.exists() {
+            fs::remove_dir_all(&cache_dir).expect("clean previous test cache");
+        }
+        playlist_cache::write(
+            &cache_dir,
+            source,
+            r#"{"_type":"playlist","id":"test","title":"Cached","entries":[{"id":"abc","title":"Cached video"}]}"#,
+        )
+        .expect("write cache entry");
+
+        let config = YtDlpConfig {
+            command: "/nonexistent-yt-dlp-for-test".to_owned(),
+            ..YtDlpConfig::default()
+        };
+        let (result, cached) = load_source(&config, None, &cache_dir, source);
+        let playlist = result.expect("fresh cache should load without running yt-dlp");
+        assert!(cached);
+        assert_eq!(playlist.title, "Cached");
+        assert_eq!(playlist.videos.len(), 1);
+
+        fs::remove_dir_all(&cache_dir).expect("clean test cache");
     }
 
     #[test]

@@ -49,6 +49,7 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 | `src/ui.rs` | Pure ratatui rendering (`draw`) of search bar, results, status line, help overlay |
 | `src/player.rs` | External commands: `mpv` playback, browser opener, OSC 52 copy, `Error` |
 | `src/thumbnail.rs` | Background thumbnail download/cache, ratatui-image protocol state, `Error` |
+| `src/playlist_cache.rs` | Disk cache for fetched playlist JSON (15-minute freshness window), `Error` |
 | `src/terminal.rs` | Crossterm/ratatui init, restore, suspend/resume around `mpv` |
 | `src/yt_dlp.rs` | Live playlist fetch via external `yt-dlp` command, background playlist loader, `Error` |
 | `src/sources.rs` | Built-in playlist sources shown in the playlist picker |
@@ -113,6 +114,9 @@ Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt
 - In **Results** focus: `j/k`, `g/G`, arrows/Page keys move; `Enter` plays via `mpv`; `o` opens
   browser; `c` copies URL (OSC 52); `s` cycles playlist/duration sort; `p` opens the playlist
   picker (`j/k`, `Enter`, `Esc`); `/` or `i` focuses Search; `?` toggles help; `q` quits.
+- Playlists loaded through the picker are cached in memory for the current session and on disk
+  under the XDG cache directory with a 15-minute freshness window; stale cache is used as a
+  fallback when a refresh fails. Failures are not cached.
 - `Ctrl+C` quits from any mode/focus.
 - `App::handle_key` returns an `Action`; rendering in `ui::draw` must not mutate domain state.
   Key handling and state transitions must be testable without a real terminal.
@@ -137,8 +141,9 @@ Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt
 - Place small unit tests inline (`#[cfg(test)] mod tests`) and end-to-end tests under `tests/`.
 - Current tests cover: tolerant yt-dlp JSON parsing (null/malformed/private entries,
   `playlist_index` sorting, rejection of unsupported/single-video/malformed input), search matching
-  and ranking tiers, config parsing, yt-dlp/player command construction, OSC 52 encoding, thumbnail
-  URL and cache handling, and app key handling (focus, selection, unavailable videos, quit).
+  and ranking tiers, config parsing, yt-dlp/player command construction, playlist disk cache
+  read/write/TTL behavior, OSC 52 encoding, thumbnail URL and cache handling, and app key handling
+  (focus, selection, picker, unavailable videos, quit).
 - Thumbnail tests must stay offline: exercise cached-file decoding, URL construction, and cache
   path validation; never hit `i.ytimg.com` in automated tests.
 - Keep tests offline and deterministic; no live network or real `mpv`/`yt-dlp`/browser calls.

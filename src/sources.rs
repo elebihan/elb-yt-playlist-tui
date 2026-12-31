@@ -10,20 +10,24 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaylistSource {
     pub name: &'static str,
+    pub key: &'static str,
     pub url: &'static str,
 }
 
 const BUILTIN: &[PlaylistSource] = &[
     PlaylistSource {
         name: "Watch Later",
+        key: "watch_later",
         url: "https://www.youtube.com/playlist?list=WL",
     },
     PlaylistSource {
         name: "History",
+        key: "history",
         url: "https://www.youtube.com/feed/history",
     },
     PlaylistSource {
         name: "Liked videos",
+        key: "liked_videos",
         url: "https://www.youtube.com/playlist?list=LL",
     },
 ];

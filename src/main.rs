@@ -12,6 +12,7 @@ mod config;
 mod import;
 mod models;
 mod player;
+mod playlist_cache;
 mod search;
 mod sources;
 mod terminal;
@@ -19,6 +20,7 @@ mod thumbnail;
 mod ui;
 mod yt_dlp;
 
+use std::collections::HashMap;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -28,6 +30,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use config::Config;
+use models::Playlist;
 use sources::PlaylistSource;
 use thumbnail::Thumbnails;
 
@@ -92,9 +95,14 @@ fn event_loop(
     let picker = thumbnail::picker(config.thumbnail.protocol);
     let mut thumbnails = Thumbnails::new(thumbnail::default_cache_dir(), picker)
         .context("failed to start thumbnail loader")?;
-    let loader = yt_dlp::Loader::new(config.yt_dlp.clone(), cookies_from_browser)
-        .context("failed to start playlist loader")?;
+    let loader = yt_dlp::Loader::new(
+        config.yt_dlp.clone(),
+        cookies_from_browser,
+        playlist_cache::default_cache_dir(),
+    )
+    .context("failed to start playlist loader")?;
     let mut pending_source: Option<PlaylistSource> = None;
+    let mut memory_cache: HashMap<String, Playlist> = HashMap::new();
 
     let mut dirty = true;
     loop {
@@ -103,18 +111,7 @@ fn event_loop(
                 continue;
             }
             pending_source = None;
-            match loaded.result {
-                Ok(playlist) => {
-                    let count = playlist.videos.len();
-                    app.set_playlist(playlist);
-                    app.set_status(format!("Loaded {} ({count} videos)", loaded.source.name));
-                }
-                Err(err) => app.set_status(format!(
-                    "Failed to load {}: {}",
-                    loaded.source.name,
-                    single_line(&err)
-                )),
-            }
+            apply_loaded(app, &mut memory_cache, loaded);
             dirty = true;
         }
         if thumbnails.show(app.selected_video()) {
@@ -174,7 +171,12 @@ fn event_loop(
                 dirty = true;
             }
             Action::LoadPlaylist(source) => {
-                if loader.load(source) {
+                if let Some(playlist) = memory_cache.get(source.url).cloned() {
+                    let count = playlist.videos.len();
+                    pending_source = None;
+                    app.set_playlist(playlist);
+                    app.set_status(format!("Loaded {} ({count} videos, cached)", source.name));
+                } else if loader.load(source) {
                     pending_source = Some(source);
                     app.set_status(format!("Loading {}...", source.name));
                 } else {
@@ -183,6 +185,30 @@ fn event_loop(
                 dirty = true;
             }
         }
+    }
+}
+
+fn apply_loaded(
+    app: &mut App,
+    memory_cache: &mut HashMap<String, Playlist>,
+    loaded: yt_dlp::Loaded,
+) {
+    match loaded.result {
+        Ok(playlist) => {
+            let count = playlist.videos.len();
+            memory_cache.insert(loaded.source.url.to_owned(), playlist.clone());
+            app.set_playlist(playlist);
+            let suffix = if loaded.cached { ", cached" } else { "" };
+            app.set_status(format!(
+                "Loaded {} ({count} videos{suffix})",
+                loaded.source.name
+            ));
+        }
+        Err(err) => app.set_status(format!(
+            "Failed to load {}: {}",
+            loaded.source.name,
+            single_line(&err)
+        )),
     }
 }
 
