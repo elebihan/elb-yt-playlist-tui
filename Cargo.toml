@@ -2,7 +2,7 @@
 name = "elb-yt-playlist-tui"
 version = "0.1.0"
 edition = "2021"
-description = "Terminal UI to search a Watch Later playlist exported from yt-dlp"
+description = "Terminal UI to search YouTube playlists"
 license = "MIT"
 
 [dependencies]
