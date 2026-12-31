@@ -83,17 +83,20 @@ impl Thumbnails {
     }
 
     /// Start loading the thumbnail for the selected video when it changes.
-    pub fn show(&mut self, video: Option<&Video>) {
+    ///
+    /// Returns `true` when the preview state changed and a redraw is needed.
+    pub fn show(&mut self, video: Option<&Video>) -> bool {
         let desired = video
             .filter(|video| video.available && !video.id.is_empty())
             .map(|video| video.id.as_str());
         match (desired, self.current_id.as_deref()) {
-            (None, None) => {}
+            (None, None) => false,
             (None, Some(_)) => {
                 self.current_id = None;
                 self.state = State::Empty;
+                true
             }
-            (Some(id), Some(current)) if id == current => {}
+            (Some(id), Some(current)) if id == current => false,
             (Some(id), _) => {
                 let video_id = id.to_owned();
                 self.current_id = Some(video_id.clone());
@@ -101,12 +104,16 @@ impl Thumbnails {
                 if self.request_tx.send(Request { video_id }).is_err() {
                     self.state = State::Failed;
                 }
+                true
             }
         }
     }
 
     /// Apply any completed thumbnail loads for the current selection.
-    pub fn poll(&mut self) {
+    ///
+    /// Returns `true` when the preview state changed and a redraw is needed.
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
         loop {
             match self.response_rx.try_recv() {
                 Ok(response) => {
@@ -117,16 +124,19 @@ impl Thumbnails {
                         Ok(image) => State::Ready(Box::new(self.picker.new_resize_protocol(image))),
                         Err(_) => State::Failed,
                     };
+                    changed = true;
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     if matches!(self.state, State::Loading) {
                         self.state = State::Failed;
+                        changed = true;
                     }
                     break;
                 }
             }
         }
+        changed
     }
 
     pub fn state_mut(&mut self) -> &mut State {
@@ -256,7 +266,35 @@ mod tests {
 
     use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
-    use super::{cache_path, in_zellij, load_thumbnail, thumbnail_url, Error};
+    use super::{cache_path, in_zellij, load_thumbnail, thumbnail_url, Error, Thumbnails};
+
+    #[test]
+    fn show_reports_preview_state_changes() {
+        use ratatui_image::picker::Picker;
+
+        use crate::models::Video;
+
+        let mut thumbnails = Thumbnails::new(
+            std::env::temp_dir().join("elb-yt-playlist-tui-unused-cache"),
+            Picker::halfblocks(),
+        )
+        .expect("start thumbnail loader");
+        let video = Video {
+            id: "../invalid".to_owned(),
+            title: "Invalid id".to_owned(),
+            channel: String::new(),
+            channel_id: None,
+            duration_seconds: None,
+            position: 0,
+            available: true,
+        };
+
+        assert!(!thumbnails.show(None));
+        assert!(thumbnails.show(Some(&video)));
+        assert!(!thumbnails.show(Some(&video)));
+        assert!(thumbnails.show(None));
+        assert!(!thumbnails.show(None));
+    }
 
     #[test]
     fn detects_zellij_environment() {

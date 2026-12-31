@@ -133,8 +133,13 @@ impl App {
         self.status.as_deref()
     }
 
+    #[cfg(test)]
     pub fn list_state_mut(&mut self) -> &mut ListState {
         &mut self.list_state
+    }
+
+    pub fn list_parts(&mut self) -> (&Playlist, &[usize], &mut ListState) {
+        (&self.playlist, &self.results, &mut self.list_state)
     }
 
     pub fn selected_video(&self) -> Option<&Video> {

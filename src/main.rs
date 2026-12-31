@@ -61,16 +61,31 @@ fn event_loop(terminal: &mut terminal::Tui, app: &mut App, config: &Config) -> R
     let mut thumbnails = Thumbnails::new(thumbnail::default_cache_dir(), picker)
         .context("failed to start thumbnail loader")?;
 
+    let mut dirty = true;
     loop {
-        thumbnails.show(app.selected_video());
-        thumbnails.poll();
-        terminal
-            .draw(|frame| ui::draw(frame, app, &mut thumbnails))
-            .context("failed to draw UI")?;
+        if thumbnails.show(app.selected_video()) {
+            dirty = true;
+        }
+        if thumbnails.poll() {
+            dirty = true;
+        }
+        if dirty {
+            terminal
+                .draw(|frame| ui::draw(frame, app, &mut thumbnails))
+                .context("failed to draw UI")?;
+            dirty = false;
+        }
 
         let action = if event::poll(Duration::from_millis(200)).context("failed to poll events")? {
             match event::read().context("failed to read terminal event")? {
-                Event::Key(key) if key.kind == KeyEventKind::Press => app.handle_key(key),
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    dirty = true;
+                    app.handle_key(key)
+                }
+                Event::Resize(..) => {
+                    dirty = true;
+                    Action::None
+                }
                 _ => Action::None,
             }
         } else {
@@ -88,15 +103,22 @@ fn event_loop(terminal: &mut terminal::Tui, app: &mut App, config: &Config) -> R
                 if let Err(err) = outcome {
                     app.set_status(format!("mpv failed: {err}"));
                 }
+                dirty = true;
             }
-            Action::OpenUrl(url) => match player::open_browser(&config.browser, &url) {
-                Ok(()) => app.set_status("Opened in browser"),
-                Err(err) => app.set_status(format!("open failed: {err}")),
-            },
-            Action::CopyUrl(url) => match player::copy_osc52(&url) {
-                Ok(()) => app.set_status("Copied URL (OSC 52)"),
-                Err(err) => app.set_status(format!("copy failed: {err}")),
-            },
+            Action::OpenUrl(url) => {
+                match player::open_browser(&config.browser, &url) {
+                    Ok(()) => app.set_status("Opened in browser"),
+                    Err(err) => app.set_status(format!("open failed: {err}")),
+                }
+                dirty = true;
+            }
+            Action::CopyUrl(url) => {
+                match player::copy_osc52(&url) {
+                    Ok(()) => app.set_status("Copied URL (OSC 52)"),
+                    Err(err) => app.set_status(format!("copy failed: {err}")),
+                }
+                dirty = true;
+            }
         }
     }
 }

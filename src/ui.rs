@@ -6,6 +6,8 @@
 // SPDX-License-Identifier: MIT
 //
 
+use std::borrow::Cow;
+
 use ratatui::layout::{Constraint, Direction, Layout, Rect, Size};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -107,15 +109,16 @@ fn draw_video_info(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         Style::default().fg(Color::DarkGray)
     };
-    let mut details = Vec::new();
+    let mut details = Vec::with_capacity(3);
     if !video.channel.is_empty() {
-        details.push(video.channel.clone());
+        details.push(Span::raw(video.channel.as_str()));
+        details.push(Span::raw(" · "));
     }
-    details.push(video.duration_label());
+    details.push(Span::raw(video.duration_label()));
 
     let lines = vec![
         Line::from(Span::styled(display_title(video), title_style)),
-        Line::from(details.join(" · ")),
+        Line::from(details),
         Line::from(Span::styled(
             video.url(),
             Style::default().fg(Color::DarkGray),
@@ -173,14 +176,13 @@ fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
-    let items: Vec<ListItem> = {
-        let videos = &app.playlist().videos;
-        app.results()
-            .iter()
-            .filter_map(|&index| videos.get(index))
-            .map(result_item)
-            .collect()
-    };
+    let (playlist, results, list_state) = app.list_parts();
+    let videos = &playlist.videos;
+    let items: Vec<ListItem> = results
+        .iter()
+        .filter_map(|&index| videos.get(index))
+        .map(result_item)
+        .collect();
 
     let list = List::new(items)
         .block(block)
@@ -190,7 +192,7 @@ fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
                 .bg(Color::DarkGray),
         );
-    frame.render_stateful_widget(list, area, app.list_state_mut());
+    frame.render_stateful_widget(list, area, list_state);
 }
 
 fn draw_preview(frame: &mut Frame, thumbnails: &mut Thumbnails, area: Rect) {
@@ -240,38 +242,36 @@ fn draw_preview(frame: &mut Frame, thumbnails: &mut Thumbnails, area: Rect) {
     }
 }
 
-fn display_title(video: &Video) -> String {
-    let mut title = String::new();
-    if !video.available {
-        title.push_str("[unavailable] ");
+fn display_title(video: &Video) -> Cow<'_, str> {
+    match (video.available, video.title.is_empty()) {
+        (true, true) => Cow::Borrowed("(untitled)"),
+        (true, false) => Cow::Borrowed(video.title.as_str()),
+        (false, true) => Cow::Borrowed("[unavailable] (untitled)"),
+        (false, false) => Cow::Owned(format!("[unavailable] {}", video.title)),
     }
-    if video.title.is_empty() {
-        title.push_str("(untitled)");
-    } else {
-        title.push_str(&video.title);
-    }
-    title
 }
 
-fn result_item(video: &Video) -> ListItem<'static> {
+fn result_item(video: &Video) -> ListItem<'_> {
     let title_style = if video.available {
         Style::default()
     } else {
         Style::default().fg(Color::DarkGray)
     };
 
-    let mut details = Vec::new();
-    if !video.channel.is_empty() {
-        details.push(video.channel.clone());
+    let details = if video.channel.is_empty() {
+        Line::from(Span::raw(video.duration_label()))
+    } else {
+        Line::from(vec![
+            Span::raw(video.channel.as_str()),
+            Span::raw(" · "),
+            Span::raw(video.duration_label()),
+        ])
     }
-    details.push(video.duration_label());
+    .style(Style::default().fg(Color::DarkGray));
 
     ListItem::new(vec![
         Line::from(Span::styled(display_title(video), title_style)),
-        Line::from(Span::styled(
-            details.join(" · "),
-            Style::default().fg(Color::DarkGray),
-        )),
+        details,
     ])
 }
 
