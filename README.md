@@ -117,6 +117,12 @@ cookies_from_browser = "firefox" # optional, e.g. "firefox", "chrome", "firefox:
 | 2 | CLI usage error |
 | 3 | Import file missing, malformed JSON, unsupported schema, or not a yt-dlp playlist JSON |
 
+## Contributing
+
+See [docs/HACKING.md](docs/HACKING.md) for development workflow, coding style, testing, and
+contribution guidelines, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design,
+module responsibilities, and runtime contracts.
+
 ## License
 
 See [LICENSE](./LICENSE).
