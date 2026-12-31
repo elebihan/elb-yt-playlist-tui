@@ -674,6 +674,16 @@ mod tests {
     }
 
     #[test]
+    fn playlist_picker_moves_to_second_source() {
+        let mut app = App::new(sample_playlist());
+        app.open_playlist_picker();
+        app.handle_key(key(KeyCode::Char('j')));
+        let action = app.handle_key(key(KeyCode::Enter));
+        let expected = sources::all().get(1).copied().expect("second source");
+        assert_eq!(action, Action::LoadPlaylist(expected));
+    }
+
+    #[test]
     fn playlist_picker_closes_with_escape() {
         let mut app = App::new(sample_playlist());
         app.open_playlist_picker();

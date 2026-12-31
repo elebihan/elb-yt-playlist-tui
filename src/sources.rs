@@ -13,10 +13,16 @@ pub struct PlaylistSource {
     pub url: &'static str,
 }
 
-const BUILTIN: &[PlaylistSource] = &[PlaylistSource {
-    name: "Watch Later",
-    url: "https://www.youtube.com/playlist?list=WL",
-}];
+const BUILTIN: &[PlaylistSource] = &[
+    PlaylistSource {
+        name: "Watch Later",
+        url: "https://www.youtube.com/playlist?list=WL",
+    },
+    PlaylistSource {
+        name: "History",
+        url: "https://www.youtube.com/feed/history",
+    },
+];
 
 /// Return all currently available playlist sources.
 pub fn all() -> &'static [PlaylistSource] {
@@ -28,7 +34,8 @@ mod tests {
     use super::all;
 
     #[test]
-    fn includes_watch_later_builtin() {
+    fn includes_watch_later_and_history_builtins() {
         assert_eq!(all().first().map(|source| source.name), Some("Watch Later"));
+        assert_eq!(all().get(1).map(|source| source.name), Some("History"));
     }
 }

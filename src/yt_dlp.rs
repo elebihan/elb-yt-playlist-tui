@@ -18,7 +18,7 @@ use crate::import;
 use crate::models::Playlist;
 use crate::sources::PlaylistSource;
 
-const WATCH_LATER_HINT: &str = "hint: Watch Later requires YouTube authentication; \
+const AUTH_HINT: &str = "hint: this playlist requires YouTube authentication; \
      pass --cookies-from-browser firefox (or set [yt_dlp] cookies_from_browser in config)";
 
 #[derive(Debug, Error)]
@@ -133,9 +133,9 @@ pub fn fetch_json(
         } else {
             message.to_owned()
         };
-        if needs_watch_later_hint(config, url, cookies_from_browser) {
+        if needs_auth_hint(config, url, cookies_from_browser) {
             message.push_str("\n\n");
-            message.push_str(WATCH_LATER_HINT);
+            message.push_str(AUTH_HINT);
         }
         return Err(Error::Failed {
             command: config.command.clone(),
@@ -146,13 +146,13 @@ pub fn fetch_json(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn needs_watch_later_hint(
-    config: &YtDlpConfig,
-    url: &str,
-    cookies_from_browser: Option<&str>,
-) -> bool {
-    let is_watch_later = url.split(['?', '&', '#']).any(|part| part == "list=WL")
-        || url.trim_end_matches('/').ends_with(":ytwatchlater");
+fn needs_auth_hint(config: &YtDlpConfig, url: &str, cookies_from_browser: Option<&str>) -> bool {
+    let trimmed = url.trim_end_matches('/');
+    let requires_auth = url.split(['?', '&', '#']).any(|part| part == "list=WL")
+        || trimmed.ends_with(":ytwatchlater")
+        || trimmed.contains("/feed/history")
+        || trimmed.ends_with(":ythistory")
+        || trimmed.ends_with(":ythis");
     let has_cookies = cookies_from_browser.is_some_and(|browser| !browser.is_empty())
         || config.args.iter().any(|arg| {
             arg == "--cookies"
@@ -160,12 +160,12 @@ fn needs_watch_later_hint(
                 || arg.starts_with("--cookies=")
                 || arg.starts_with("--cookies-from-browser=")
         });
-    is_watch_later && !has_cookies
+    requires_auth && !has_cookies
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_command, needs_watch_later_hint};
+    use super::{build_command, needs_auth_hint};
     use crate::config::YtDlpConfig;
 
     fn args(command: &std::process::Command) -> Vec<String> {
@@ -197,12 +197,14 @@ mod tests {
     }
 
     #[test]
-    fn identifies_watch_later_without_cookies() {
+    fn identifies_authenticated_sources_without_cookies() {
         let config = YtDlpConfig::default();
-        let url = "https://www.youtube.com/playlist?list=WL";
-        assert!(needs_watch_later_hint(&config, url, None));
-        assert!(!needs_watch_later_hint(&config, url, Some("firefox")));
-        assert!(!needs_watch_later_hint(
+        let watch_later = "https://www.youtube.com/playlist?list=WL";
+        let history = "https://www.youtube.com/feed/history";
+        assert!(needs_auth_hint(&config, watch_later, None));
+        assert!(needs_auth_hint(&config, history, None));
+        assert!(!needs_auth_hint(&config, watch_later, Some("firefox")));
+        assert!(!needs_auth_hint(
             &config,
             "https://www.youtube.com/playlist?list=PL123",
             None
@@ -212,7 +214,7 @@ mod tests {
             args: vec!["--cookies-from-browser".to_owned(), "firefox".to_owned()],
             ..config
         };
-        assert!(!needs_watch_later_hint(&cookie_config, url, None));
+        assert!(!needs_auth_hint(&cookie_config, history, None));
     }
 
     #[test]
