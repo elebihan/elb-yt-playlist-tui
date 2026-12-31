@@ -1,9 +1,9 @@
 # Agent Guidelines
 
-Read [docs/HACKING.md](docs/HACKING.md) before making changes. It contains the shared project
-overview, architecture, build/test commands, coding style, TUI/runtime conventions, exit codes,
-testing guidelines, commit/PR guidelines, and security/robustness guidance for human
-contributors and agents.
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design, module responsibilities,
+runtime contracts, caching/sync behavior, and security invariants, and
+[docs/HACKING.md](docs/HACKING.md) for development workflow, coding style, testing, and
+contribution guidelines before making changes.
 
 ## Agent-Specific Instructions
 - Keep changes minimal, focused, and scoped to the active feature branch.
