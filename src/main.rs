@@ -30,7 +30,7 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use app::{Action, App};
 use config::Config;
-use models::Playlist;
+use models::{video_count_label, Playlist};
 use sources::PlaylistSource;
 use thumbnail::Thumbnails;
 
@@ -212,7 +212,11 @@ fn load_picker_source(
         *pending = None;
         *current_source = Some(source);
         app.set_playlist(playlist);
-        app.set_status(format!("Loaded {} ({count} videos, cached)", source.name));
+        app.set_status(format!(
+            "Loaded {} ({}, cached)",
+            source.name,
+            video_count_label(count)
+        ));
     } else if loader.load(source) {
         *pending = Some(PendingLoad {
             source,
@@ -254,14 +258,15 @@ fn apply_loaded(
             let count = playlist.videos.len();
             memory_cache.insert(loaded.source.url.to_owned(), playlist.clone());
             *current_source = Some(loaded.source);
+            let count_label = video_count_label(count);
             if sync {
                 app.sync_playlist(playlist);
-                app.set_status(format!("Synced {} ({count} videos)", loaded.source.name));
+                app.set_status(format!("Synced {} ({count_label})", loaded.source.name));
             } else {
                 app.set_playlist(playlist);
                 let suffix = if loaded.cached { ", cached" } else { "" };
                 app.set_status(format!(
-                    "Loaded {} ({count} videos{suffix})",
+                    "Loaded {} ({count_label}{suffix})",
                     loaded.source.name
                 ));
             }

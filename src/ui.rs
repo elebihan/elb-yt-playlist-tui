@@ -16,7 +16,7 @@ use ratatui::Frame;
 use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{App, Focus};
-use crate::models::Video;
+use crate::models::{video_count_label, Video};
 use crate::sources;
 use crate::thumbnail::{State as ThumbnailState, Thumbnails};
 
@@ -329,8 +329,8 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     };
     let counts = if app.has_playlist() {
         format!(
-            "{} videos · {} shown",
-            app.playlist().videos.len(),
+            "{} · {} shown",
+            video_count_label(app.playlist().videos.len()),
             app.results().len()
         )
     } else {

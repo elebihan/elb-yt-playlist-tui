@@ -41,6 +41,15 @@ impl Video {
     }
 }
 
+/// Format a video count with correct singular/plural wording.
+pub fn video_count_label(count: usize) -> String {
+    if count == 1 {
+        "1 video".to_owned()
+    } else {
+        format!("{count} videos")
+    }
+}
+
 /// A single playlist (the Watch Later export in this build).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Playlist {
@@ -51,7 +60,7 @@ pub struct Playlist {
 
 #[cfg(test)]
 mod tests {
-    use super::Video;
+    use super::{video_count_label, Video};
 
     fn video(duration_seconds: Option<u64>) -> Video {
         Video {
@@ -63,6 +72,13 @@ mod tests {
             position: 0,
             available: true,
         }
+    }
+
+    #[test]
+    fn formats_video_counts() {
+        assert_eq!(video_count_label(0), "0 videos");
+        assert_eq!(video_count_label(1), "1 video");
+        assert_eq!(video_count_label(2), "2 videos");
     }
 
     #[test]
