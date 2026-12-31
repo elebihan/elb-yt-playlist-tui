@@ -16,6 +16,7 @@ mod search;
 mod terminal;
 mod thumbnail;
 mod ui;
+mod yt_dlp;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -45,7 +46,16 @@ fn main() -> ExitCode {
 
 fn run(cli: &cli::Cli) -> Result<()> {
     let config = Config::load(cli.config.as_deref())?;
-    let input = cli.input()?;
+    let input = if let Some(url) = cli.url.as_deref() {
+        let cookies = cli
+            .cookies_from_browser
+            .as_deref()
+            .or(config.yt_dlp.cookies_from_browser.as_deref());
+        yt_dlp::fetch_json(&config.yt_dlp, url, cookies)
+            .context("failed to fetch playlist with yt-dlp")?
+    } else {
+        cli.input()?
+    };
     let playlist = import::parse_yt_dlp_playlist(&input)
         .map_err(|err| -> anyhow::Error { cli::Error::Input(err.to_string()).into() })?;
 

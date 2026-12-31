@@ -372,7 +372,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         Line::from("  c                  copy video URL (OSC 52)"),
         Line::from("  s                  sort: duration asc/desc/playlist"),
         Line::from("  / or i             focus search"),
-        Line::from("  r                  sync (not available in offline-only build)"),
+        Line::from("  r                  sync (not implemented)"),
         Line::from("  ?                  toggle this help"),
         Line::from("  q / Ctrl+C         quit"),
         Line::from(""),

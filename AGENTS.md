@@ -2,15 +2,18 @@
 
 ## Project Overview
 
-`elb-yt-playlists-tui` is a Rust terminal UI (ratatui) to search a **Watch Later** playlist
-exported from `yt-dlp` and play the selected video with `mpv`.
+`elb-yt-playlists-tui` is a Rust terminal UI (ratatui) to search a YouTube playlist (Watch Later
+or any playlist `yt-dlp` can read) and play videos with `mpv`.
 
-- **Current implementation scope:** offline import of a yt-dlp playlist JSON export
-  (`yt-dlp --flat-playlist -J ...`). Other export formats, live `yt-dlp` fetching via
-  cookie file, OAuth, and the official YouTube Data API are not implemented yet.
-  Do not add them piecemeal without updating the spec and tests.
-- Input comes from `--import <path>`, or from stdin when `--import` is omitted:
+- **Current implementation scope:** offline import of a yt-dlp playlist JSON export and live
+  fetching through the external `yt-dlp` command (optionally reading cookies from a browser).
+  Other export formats, OAuth, the official YouTube Data API, and playlist modification are not
+  implemented yet. Do not add them piecemeal without updating the spec and tests.
+- Input comes from a playlist URL (fetched with `yt-dlp`), from `--import <path>`, or from stdin
+  when `--import` is omitted:
   ```bash
+  cargo run -- --cookies-from-browser firefox \
+    "https://www.youtube.com/playlist?list=WL"
   yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
     "https://www.youtube.com/playlist?list=WL" > wl.json
   cargo run -- --import wl.json
@@ -19,7 +22,7 @@ exported from `yt-dlp` and play the selected video with `mpv`.
 
 ## Build, Test, and Development Commands
 - Build: `cargo build` (debug) or `cargo build --release`.
-- Run: `cargo run -- --import wl.json` (or pipe the yt-dlp JSON on stdin).
+- Run: `cargo run -- <URL>`, `cargo run -- --import wl.json`, or pipe yt-dlp JSON on stdin.
 - Format: `cargo fmt --all` (check: `cargo fmt --all -- --check`).
 - Lint (pedantic): `cargo clippy --all-targets -- -D warnings` — must be warning-free.
 - Test: `cargo test`.
@@ -32,9 +35,9 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 
 | File | Responsibility |
 |---|---|
-| `src/main.rs` | Entry point, exit-code mapping, input reading (file/stdin), terminal lifecycle, event loop, dispatching `Action`s |
-| `src/cli.rs` | `clap` CLI definition (`--import`, `--config`), input reading (`Cli::input`), `Error` variants for exit code 2/3 |
-| `src/config.rs` | TOML config (`[player]`, `[browser]`, `[thumbnail] protocol`), XDG user config lookup, `Error` |
+| `src/main.rs` | Entry point, exit-code mapping, input loading (yt-dlp provider/file/stdin), terminal lifecycle, event loop, dispatching `Action`s |
+| `src/cli.rs` | `clap` CLI definition (`URL`, `--import`, `--config`, `--cookies-from-browser`), input reading (`Cli::input`), `Error` variants for exit code 2/3 |
+| `src/config.rs` | TOML config (`[player]`, `[browser]`, `[thumbnail]`, `[yt_dlp]`), XDG user config lookup, `Error` |
 | `src/import.rs` | Tolerant parser/mapper for `yt-dlp -J --flat-playlist` playlist JSON, `Error` |
 | `src/models.rs` | `Playlist`, `Video`, watch URL and duration formatting |
 | `src/search.rs` | Precomputed lowercase `SearchIndex`, token matching and ranking tiers |
@@ -43,9 +46,11 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 | `src/player.rs` | External commands: `mpv` playback, browser opener, OSC 52 copy, `Error` |
 | `src/thumbnail.rs` | Background thumbnail download/cache, ratatui-image protocol state, `Error` |
 | `src/terminal.rs` | Crossterm/ratatui init, restore, suspend/resume around `mpv` |
+| `src/yt_dlp.rs` | Live playlist fetch via external `yt-dlp` command, `Error` |
 
-Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `SearchIndex`/`App` ->
-`ui::draw` -> `App::handle_key` returns `Action` -> `main` dispatches to `player`/terminal.
+Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt_dlp_playlist` ->
+`Playlist` -> `SearchIndex`/`App` -> `ui::draw` -> `App::handle_key` returns `Action` ->
+`main` dispatches to `player`/terminal.
 
 ## Coding Style & Naming Conventions
 - **Formatting:** `rustfmt` defaults (4-space indent, no tabs).
@@ -115,18 +120,20 @@ Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `Searc
   `~/.config/elb-yt-playlist-tui/config.toml` > built-in defaults. No environment overrides yet.
 
 ## Exit Codes & Output Conventions
-- `0`: success; `1`: runtime/config/terminal/external-command error; `2`: CLI usage error;
-  `3`: import file missing, malformed JSON, unsupported schema, or not a yt-dlp playlist JSON.
+- `0`: success; `1`: runtime/config/terminal/external-command error (including `yt-dlp` execution
+  failures); `2`: CLI usage error; `3`: import file missing, malformed JSON, unsupported schema,
+  or not a yt-dlp playlist JSON.
 - Data/program output goes to stdout; error messages go to stderr.
-- Never log cookie/token values or secrets (none are currently read by this scaffold).
+- Never log cookie/token values or secrets. `yt-dlp` reads browser cookies directly when
+  `--cookies-from-browser` is configured; never print or pass them through a shell.
 
 ## Testing Guidelines
 - Use Rust's built-in test harness (`cargo test`).
 - Place small unit tests inline (`#[cfg(test)] mod tests`) and end-to-end tests under `tests/`.
 - Current tests cover: tolerant yt-dlp JSON parsing (null/malformed/private entries,
   `playlist_index` sorting, rejection of unsupported/single-video/malformed input), search matching
-  and ranking tiers, config parsing, player command construction, OSC 52 encoding, thumbnail URL
-  and cache handling, and app key handling (focus, selection, unavailable videos, quit).
+  and ranking tiers, config parsing, yt-dlp/player command construction, OSC 52 encoding, thumbnail
+  URL and cache handling, and app key handling (focus, selection, unavailable videos, quit).
 - Thumbnail tests must stay offline: exercise cached-file decoding, URL construction, and cache
   path validation; never hit `i.ytimg.com` in automated tests.
 - Keep tests offline and deterministic; no live network or real `mpv`/`yt-dlp`/browser calls.
@@ -154,7 +161,8 @@ Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `Searc
 
 ## Agent-Specific Instructions
 - Keep changes minimal, focused, and scoped to the active feature branch.
-- Do not add OAuth, other export formats, remote fetching, or caching yet unless requested; this
-  scaffold intentionally supports only the offline yt-dlp Watch Later export import.
+- Do not add OAuth, the official YouTube API, other export formats, or playlist writing yet
+  unless requested; live fetching uses the external `yt-dlp` command and offline JSON import
+  remains supported.
 - After changes, run `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, and
   `cargo test`.

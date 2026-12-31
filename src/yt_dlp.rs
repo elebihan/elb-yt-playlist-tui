@@ -1,0 +1,177 @@
+//
+// This file is part of elb-yt-playlists-tui
+//
+// SPDX-FileCopyrightText: Copyright © 2026 Eric Le Bihan
+//
+// SPDX-License-Identifier: MIT
+//
+
+use std::io;
+use std::process::{Command, ExitStatus};
+
+use thiserror::Error;
+
+use crate::config::YtDlpConfig;
+
+const WATCH_LATER_HINT: &str = "hint: Watch Later requires YouTube authentication; \
+     pass --cookies-from-browser firefox (or set [yt_dlp] cookies_from_browser in config)";
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("failed to start {command} (is it installed?): {source}")]
+    Start {
+        command: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{command} failed ({status}): {message}")]
+    Failed {
+        command: String,
+        status: ExitStatus,
+        message: String,
+    },
+}
+
+pub fn build_command(
+    config: &YtDlpConfig,
+    url: &str,
+    cookies_from_browser: Option<&str>,
+) -> Command {
+    let mut command = Command::new(&config.command);
+    command.args(["--ignore-config", "--flat-playlist", "-J"]);
+    if let Some(browser) = cookies_from_browser.filter(|browser| !browser.is_empty()) {
+        command.args(["--cookies-from-browser", browser]);
+    }
+    command.args(&config.args);
+    command.arg(url);
+    command
+}
+
+/// Fetch playlist JSON using the configured yt-dlp command.
+pub fn fetch_json(
+    config: &YtDlpConfig,
+    url: &str,
+    cookies_from_browser: Option<&str>,
+) -> Result<String, Error> {
+    let output = build_command(config, url, cookies_from_browser)
+        .output()
+        .map_err(|source| Error::Start {
+            command: config.command.clone(),
+            source,
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message = stderr.trim();
+        let mut message = if message.is_empty() {
+            "no error output".to_owned()
+        } else {
+            message.to_owned()
+        };
+        if needs_watch_later_hint(config, url, cookies_from_browser) {
+            message.push_str("\n\n");
+            message.push_str(WATCH_LATER_HINT);
+        }
+        return Err(Error::Failed {
+            command: config.command.clone(),
+            status: output.status,
+            message,
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn needs_watch_later_hint(
+    config: &YtDlpConfig,
+    url: &str,
+    cookies_from_browser: Option<&str>,
+) -> bool {
+    let is_watch_later = url.split(['?', '&', '#']).any(|part| part == "list=WL")
+        || url.trim_end_matches('/').ends_with(":ytwatchlater");
+    let has_cookies = cookies_from_browser.is_some_and(|browser| !browser.is_empty())
+        || config.args.iter().any(|arg| {
+            arg == "--cookies"
+                || arg == "--cookies-from-browser"
+                || arg.starts_with("--cookies=")
+                || arg.starts_with("--cookies-from-browser=")
+        });
+    is_watch_later && !has_cookies
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_command, needs_watch_later_hint};
+    use crate::config::YtDlpConfig;
+
+    fn args(command: &std::process::Command) -> Vec<String> {
+        command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn builds_yt_dlp_command_with_flat_playlist_and_json_flags() {
+        let config = YtDlpConfig {
+            command: "yt-dlp".to_owned(),
+            args: vec!["--no-warnings".to_owned()],
+            cookies_from_browser: None,
+        };
+        let command = build_command(&config, "https://example.test/playlist", None);
+        assert_eq!(command.get_program(), "yt-dlp");
+        assert_eq!(
+            args(&command),
+            vec![
+                "--ignore-config".to_owned(),
+                "--flat-playlist".to_owned(),
+                "-J".to_owned(),
+                "--no-warnings".to_owned(),
+                "https://example.test/playlist".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn identifies_watch_later_without_cookies() {
+        let config = YtDlpConfig::default();
+        let url = "https://www.youtube.com/playlist?list=WL";
+        assert!(needs_watch_later_hint(&config, url, None));
+        assert!(!needs_watch_later_hint(&config, url, Some("firefox")));
+        assert!(!needs_watch_later_hint(
+            &config,
+            "https://www.youtube.com/playlist?list=PL123",
+            None
+        ));
+
+        let cookie_config = YtDlpConfig {
+            args: vec!["--cookies-from-browser".to_owned(), "firefox".to_owned()],
+            ..config
+        };
+        assert!(!needs_watch_later_hint(&cookie_config, url, None));
+    }
+
+    #[test]
+    fn adds_cookies_from_browser_before_extra_args() {
+        let config = YtDlpConfig {
+            command: "yt-dlp".to_owned(),
+            args: vec!["--no-warnings".to_owned()],
+            cookies_from_browser: None,
+        };
+        let command = build_command(
+            &config,
+            "https://www.youtube.com/playlist?list=WL",
+            Some("firefox"),
+        );
+        assert_eq!(
+            args(&command),
+            vec![
+                "--ignore-config".to_owned(),
+                "--flat-playlist".to_owned(),
+                "-J".to_owned(),
+                "--cookies-from-browser".to_owned(),
+                "firefox".to_owned(),
+                "--no-warnings".to_owned(),
+                "https://www.youtube.com/playlist?list=WL".to_owned(),
+            ]
+        );
+    }
+}

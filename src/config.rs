@@ -19,6 +19,7 @@ pub struct Config {
     pub player: PlayerConfig,
     pub browser: BrowserConfig,
     pub thumbnail: ThumbnailConfig,
+    pub yt_dlp: YtDlpConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -46,6 +47,13 @@ pub struct PlayerConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserConfig {
     pub command: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YtDlpConfig {
+    pub command: String,
+    pub args: Vec<String>,
+    pub cookies_from_browser: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -81,6 +89,16 @@ impl Default for BrowserConfig {
     }
 }
 
+impl Default for YtDlpConfig {
+    fn default() -> Self {
+        Self {
+            command: default_yt_dlp_command(),
+            args: Vec::new(),
+            cookies_from_browser: None,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Default)]
 struct FileConfig {
     #[serde(default)]
@@ -89,6 +107,8 @@ struct FileConfig {
     browser: BrowserSection,
     #[serde(default)]
     thumbnail: ThumbnailSection,
+    #[serde(default, alias = "yt-dlp")]
+    yt_dlp: YtDlpSection,
 }
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +140,26 @@ struct ThumbnailSection {
     protocol: ThumbnailProtocol,
 }
 
+#[derive(Debug, Deserialize)]
+struct YtDlpSection {
+    #[serde(default = "default_yt_dlp_command")]
+    command: String,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    cookies_from_browser: Option<String>,
+}
+
+impl Default for YtDlpSection {
+    fn default() -> Self {
+        Self {
+            command: default_yt_dlp_command(),
+            args: Vec::new(),
+            cookies_from_browser: None,
+        }
+    }
+}
+
 impl Default for BrowserSection {
     fn default() -> Self {
         Self {
@@ -134,6 +174,10 @@ fn default_player_command() -> String {
 
 fn default_browser_command() -> String {
     "xdg-open".to_owned()
+}
+
+fn default_yt_dlp_command() -> String {
+    "yt-dlp".to_owned()
 }
 
 impl Config {
@@ -168,6 +212,11 @@ impl Config {
             thumbnail: ThumbnailConfig {
                 protocol: file.thumbnail.protocol,
             },
+            yt_dlp: YtDlpConfig {
+                command: file.yt_dlp.command,
+                args: file.yt_dlp.args,
+                cookies_from_browser: file.yt_dlp.cookies_from_browser,
+            },
         }
     }
 }
@@ -196,6 +245,9 @@ mod tests {
         assert_eq!(config.player.args.len(), 0);
         assert_eq!(config.browser.command, "xdg-open");
         assert_eq!(config.thumbnail.protocol, ThumbnailProtocol::Halfblocks);
+        assert_eq!(config.yt_dlp.command, "yt-dlp");
+        assert_eq!(config.yt_dlp.args.len(), 0);
+        assert_eq!(config.yt_dlp.cookies_from_browser, None);
     }
 
     #[test]
@@ -211,11 +263,22 @@ mod tests {
 
             [thumbnail]
             protocol = "auto"
+
+            [yt_dlp]
+            command = "yt-dlp"
+            args = ["--no-warnings"]
+            cookies_from_browser = "firefox"
             "#,
         );
         assert_eq!(config.player.command, "mpv");
         assert_eq!(config.player.args, vec!["--fs", "--really-quiet"]);
         assert_eq!(config.browser.command, "firefox");
         assert_eq!(config.thumbnail.protocol, ThumbnailProtocol::Auto);
+        assert_eq!(config.yt_dlp.command, "yt-dlp");
+        assert_eq!(config.yt_dlp.args, vec!["--no-warnings"]);
+        assert_eq!(
+            config.yt_dlp.cookies_from_browser.as_deref(),
+            Some("firefox")
+        );
     }
 }
