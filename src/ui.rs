@@ -151,11 +151,18 @@ fn split_results_area(area: Rect) -> (Rect, Option<Rect>) {
 }
 
 fn draw_results_list(frame: &mut Frame, app: &mut App, area: Rect) {
-    let title = format!(
-        " {} ({} videos) ",
-        app.playlist().title,
-        app.playlist().videos.len()
-    );
+    let title = match app.sort().label() {
+        Some(label) => format!(
+            " {} ({} videos · {label}) ",
+            app.playlist().title,
+            app.playlist().videos.len()
+        ),
+        None => format!(
+            " {} ({} videos) ",
+            app.playlist().title,
+            app.playlist().videos.len()
+        ),
+    };
     let block = Block::default().borders(Borders::ALL).title(title);
 
     if app.results().is_empty() {
@@ -271,7 +278,9 @@ fn result_item(video: &Video) -> ListItem<'static> {
 fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let hint = match app.focus() {
         Focus::Search => "Enter play · Esc clear/results · Tab results · ? help · Ctrl+C quit",
-        Focus::Results => "j/k move · Enter play · o browser · c copy · / search · ? help · q quit",
+        Focus::Results => {
+            "j/k move · Enter play · o browser · c copy · s sort · / search · ? help · q quit"
+        }
     };
     let counts = format!(
         "{} videos · {} shown",
@@ -333,6 +342,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         Line::from("  Enter              play in mpv"),
         Line::from("  o                  open in browser"),
         Line::from("  c                  copy video URL (OSC 52)"),
+        Line::from("  s                  sort: duration asc/desc/playlist"),
         Line::from("  / or i             focus search"),
         Line::from("  r                  sync (not available in offline-only build)"),
         Line::from("  ?                  toggle this help"),

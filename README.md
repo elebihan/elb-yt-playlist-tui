@@ -60,6 +60,7 @@ In **results mode**:
 | `Enter` | Play in `mpv` |
 | `o` | Open in browser |
 | `c` | Copy URL (OSC 52) |
+| `s` | Cycle sort: playlist order → duration ascending → duration descending |
 | `/` or `i` | Focus search |
 | `r` | Sync (not available in this offline-only build) |
 | `?` | Help overlay |

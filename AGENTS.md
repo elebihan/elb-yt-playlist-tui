@@ -38,7 +38,7 @@ Keep the UI event/state logic separate from terminal rendering and external proc
 | `src/import.rs` | Tolerant parser/mapper for `yt-dlp -J --flat-playlist` playlist JSON, `Error` |
 | `src/models.rs` | `Playlist`, `Video`, watch URL and duration formatting |
 | `src/search.rs` | Precomputed lowercase `SearchIndex`, token matching and ranking tiers |
-| `src/app.rs` | Application state, focus mode, key handling, selection, `Action` enum |
+| `src/app.rs` | Application state, focus mode, key handling, selection, sorting, `Action` enum |
 | `src/ui.rs` | Pure ratatui rendering (`draw`) of search bar, results, status line, help overlay |
 | `src/player.rs` | External commands: `mpv` playback, browser opener, OSC 52 copy, `Error` |
 | `src/thumbnail.rs` | Background thumbnail download/cache, ratatui-image protocol state, `Error` |
@@ -101,7 +101,8 @@ Data flow: input JSON -> `import::parse_yt_dlp_playlist` -> `Playlist` -> `Searc
 - Start in **Search** focus. `Esc` clears the query, then moves focus to **Results**; `Tab` also
   moves to Results. In Search focus printable keys edit the query, so `q` types `q`.
 - In **Results** focus: `j/k`, `g/G`, arrows/Page keys move; `Enter` plays via `mpv`; `o` opens
-  browser; `c` copies URL (OSC 52); `/` or `i` focuses Search; `?` toggles help; `q` quits.
+  browser; `c` copies URL (OSC 52); `s` cycles playlist/duration sort; `/` or `i` focuses
+  Search; `?` toggles help; `q` quits.
 - `Ctrl+C` quits from any mode/focus.
 - `App::handle_key` returns an `Action`; rendering in `ui::draw` must not mutate domain state.
   Key handling and state transitions must be testable without a real terminal.
