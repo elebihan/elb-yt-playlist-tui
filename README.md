@@ -38,8 +38,10 @@ yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
 `yt-dlp` does not read browser cookies automatically; Watch Later and private playlists require
 this option (or the config setting). With no URL or `--import`, the TUI starts with the playlist
 picker open; it lists the built-in **Watch Later**, **History**, and **Liked videos** playlists.
-Loaded playlists are cached in memory for the current session so switching back to a source is
-instant; restart the application to refresh cached playlists.
+Loaded playlists are cached in memory for the current session and on disk under
+`$XDG_CACHE_HOME/elb-yt-playlist-tui/playlists/` (or `~/.cache/...`) so switching back to a source
+is instant, even across restarts. Disk entries are reused without calling `yt-dlp` for 15 minutes;
+after that they are refreshed on the next load, falling back to the stale cache if `yt-dlp` fails.
 
 ## Thumbnail preview
 
