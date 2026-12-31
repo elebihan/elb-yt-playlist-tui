@@ -67,7 +67,8 @@ Data flow: URL -> `yt_dlp::fetch_json` (or JSON file/stdin) -> `import::parse_yt
   background loader so the UI stays responsive.
 - Loaded playlists are cached in memory for the current session and on disk under the XDG cache
   directory with a 15-minute freshness window; stale cache is used as a fallback when a refresh
-  fails. Failures are not cached.
+  fails. Failures are not cached. On Unix, the cache directory and files are restricted to the
+  current user (`0700`/`0600`).
 - `r` bypasses both caches for the current picker source and preserves query, sort, and selected
   video where possible.
 - External commands are never invoked through a shell; arguments are passed directly via

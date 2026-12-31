@@ -42,6 +42,7 @@ Loaded playlists are cached in memory for the current session and on disk under
 `$XDG_CACHE_HOME/elb-yt-playlist-tui/playlists/` (or `~/.cache/...`) so switching back to a source
 is instant, even across restarts. Disk entries are reused without calling `yt-dlp` for 15 minutes;
 after that they are refreshed on the next load, falling back to the stale cache if `yt-dlp` fails.
+On Unix, the playlist cache directory is created with mode `0700` and cache files with `0600`.
 Press `r` in results mode to force-sync the current picker source, bypassing memory and disk caches
 while preserving your query, sort order, and selection where possible. Sync is only available for
 picker-loaded playlists; one-off CLI URLs and imported JSON files have no tracked picker source.

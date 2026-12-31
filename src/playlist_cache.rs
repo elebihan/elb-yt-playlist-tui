@@ -88,15 +88,49 @@ pub fn read(
     }))
 }
 
+#[cfg(unix)]
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::create_dir_all(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
+fn write_private_file(path: &Path, contents: &str) -> io::Result<()> {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    file.write_all(contents.as_bytes())
+}
+
+#[cfg(not(unix))]
+fn write_private_file(path: &Path, contents: &str) -> io::Result<()> {
+    fs::write(path, contents)
+}
+
 /// Atomically write cached playlist JSON for a source.
 pub fn write(cache_dir: &Path, source: PlaylistSource, json: &str) -> Result<(), Error> {
     let path = cache_path(cache_dir, source)?;
-    fs::create_dir_all(cache_dir).map_err(|source| Error::Io {
+    create_private_dir(cache_dir).map_err(|source| Error::Io {
         path: cache_dir.to_path_buf(),
         source,
     })?;
     let temp_path = path.with_extension("json.tmp");
-    fs::write(&temp_path, json).map_err(|source| Error::Io {
+    write_private_file(&temp_path, json).map_err(|source| Error::Io {
         path: temp_path.clone(),
         source,
     })?;
@@ -144,6 +178,33 @@ mod tests {
             .expect("read cache")
             .expect("cache entry should exist");
         assert!(!stale.fresh);
+
+        fs::remove_dir_all(&cache_dir).expect("clean test cache");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restricts_cache_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let cache_dir = temp_dir().join("permissions");
+        if cache_dir.exists() {
+            fs::remove_dir_all(&cache_dir).expect("clean previous test cache");
+        }
+        write(&cache_dir, SOURCE, "{}").expect("write cache entry");
+
+        let dir_mode = fs::metadata(&cache_dir)
+            .expect("cache dir metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        let file_mode = fs::metadata(cache_dir.join("test_source.json"))
+            .expect("cache file metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(file_mode, 0o600);
 
         fs::remove_dir_all(&cache_dir).expect("clean test cache");
     }
