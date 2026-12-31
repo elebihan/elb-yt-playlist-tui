@@ -3,6 +3,7 @@ name = "elb-yt-playlist-tui"
 version = "0.1.0"
 edition = "2021"
 description = "Terminal UI to search YouTube playlists"
+authors = ["Éric Le Bihan <eric.le.bihan.dev@free.fr>"]
 license = "MIT"
 
 [dependencies]
