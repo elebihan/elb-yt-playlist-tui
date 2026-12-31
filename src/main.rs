@@ -34,6 +34,11 @@ use models::Playlist;
 use sources::PlaylistSource;
 use thumbnail::Thumbnails;
 
+struct PendingLoad {
+    source: PlaylistSource,
+    sync: bool,
+}
+
 fn main() -> ExitCode {
     let cli = cli::build_cli();
     match run(&cli) {
@@ -101,17 +106,22 @@ fn event_loop(
         playlist_cache::default_cache_dir(),
     )
     .context("failed to start playlist loader")?;
-    let mut pending_source: Option<PlaylistSource> = None;
+    let mut pending: Option<PendingLoad> = None;
+    let mut current_source: Option<PlaylistSource> = None;
     let mut memory_cache: HashMap<String, Playlist> = HashMap::new();
 
     let mut dirty = true;
     loop {
         while let Some(loaded) = loader.poll() {
-            if pending_source != Some(loaded.source) {
+            let Some(pending_load) = pending.as_ref() else {
+                continue;
+            };
+            if pending_load.source != loaded.source {
                 continue;
             }
-            pending_source = None;
-            apply_loaded(app, &mut memory_cache, loaded);
+            let sync = pending_load.sync;
+            pending = None;
+            apply_loaded(app, &mut memory_cache, &mut current_source, loaded, sync);
             dirty = true;
         }
         if thumbnails.show(app.selected_video()) {
@@ -171,44 +181,103 @@ fn event_loop(
                 dirty = true;
             }
             Action::LoadPlaylist(source) => {
-                if let Some(playlist) = memory_cache.get(source.url).cloned() {
-                    let count = playlist.videos.len();
-                    pending_source = None;
-                    app.set_playlist(playlist);
-                    app.set_status(format!("Loaded {} ({count} videos, cached)", source.name));
-                } else if loader.load(source) {
-                    pending_source = Some(source);
-                    app.set_status(format!("Loading {}...", source.name));
-                } else {
-                    app.set_status(format!("Failed to start loading {}", source.name));
-                }
+                load_picker_source(
+                    app,
+                    &loader,
+                    &memory_cache,
+                    &mut current_source,
+                    &mut pending,
+                    source,
+                );
+                dirty = true;
+            }
+            Action::Sync => {
+                sync_current_source(app, &loader, &mut pending, current_source);
                 dirty = true;
             }
         }
     }
 }
 
+fn load_picker_source(
+    app: &mut App,
+    loader: &yt_dlp::Loader,
+    memory_cache: &HashMap<String, Playlist>,
+    current_source: &mut Option<PlaylistSource>,
+    pending: &mut Option<PendingLoad>,
+    source: PlaylistSource,
+) {
+    if let Some(playlist) = memory_cache.get(source.url).cloned() {
+        let count = playlist.videos.len();
+        *pending = None;
+        *current_source = Some(source);
+        app.set_playlist(playlist);
+        app.set_status(format!("Loaded {} ({count} videos, cached)", source.name));
+    } else if loader.load(source) {
+        *pending = Some(PendingLoad {
+            source,
+            sync: false,
+        });
+        app.set_status(format!("Loading {}...", source.name));
+    } else {
+        app.set_status(format!("Failed to start loading {}", source.name));
+    }
+}
+
+fn sync_current_source(
+    app: &mut App,
+    loader: &yt_dlp::Loader,
+    pending: &mut Option<PendingLoad>,
+    current_source: Option<PlaylistSource>,
+) {
+    if let Some(source) = current_source {
+        if loader.sync(source) {
+            *pending = Some(PendingLoad { source, sync: true });
+            app.set_status(format!("Syncing {}...", source.name));
+        } else {
+            app.set_status(format!("Failed to start syncing {}", source.name));
+        }
+    } else {
+        app.set_status("No playlist source to sync".to_owned());
+    }
+}
+
 fn apply_loaded(
     app: &mut App,
     memory_cache: &mut HashMap<String, Playlist>,
+    current_source: &mut Option<PlaylistSource>,
     loaded: yt_dlp::Loaded,
+    sync: bool,
 ) {
     match loaded.result {
         Ok(playlist) => {
             let count = playlist.videos.len();
             memory_cache.insert(loaded.source.url.to_owned(), playlist.clone());
-            app.set_playlist(playlist);
-            let suffix = if loaded.cached { ", cached" } else { "" };
+            *current_source = Some(loaded.source);
+            if sync {
+                app.sync_playlist(playlist);
+                app.set_status(format!("Synced {} ({count} videos)", loaded.source.name));
+            } else {
+                app.set_playlist(playlist);
+                let suffix = if loaded.cached { ", cached" } else { "" };
+                app.set_status(format!(
+                    "Loaded {} ({count} videos{suffix})",
+                    loaded.source.name
+                ));
+            }
+        }
+        Err(err) => {
+            let verb = if sync {
+                "Sync failed for"
+            } else {
+                "Failed to load"
+            };
             app.set_status(format!(
-                "Loaded {} ({count} videos{suffix})",
-                loaded.source.name
+                "{verb} {}: {}",
+                loaded.source.name,
+                single_line(&err)
             ));
         }
-        Err(err) => app.set_status(format!(
-            "Failed to load {}: {}",
-            loaded.source.name,
-            single_line(&err)
-        )),
     }
 }
 

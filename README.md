@@ -42,6 +42,8 @@ Loaded playlists are cached in memory for the current session and on disk under
 `$XDG_CACHE_HOME/elb-yt-playlist-tui/playlists/` (or `~/.cache/...`) so switching back to a source
 is instant, even across restarts. Disk entries are reused without calling `yt-dlp` for 15 minutes;
 after that they are refreshed on the next load, falling back to the stale cache if `yt-dlp` fails.
+Press `r` in results mode to force-sync the current picker source, bypassing memory and disk caches
+while preserving your query, sort order, and selection where possible.
 
 ## Thumbnail preview
 
@@ -79,7 +81,7 @@ In **results mode**:
 | `s` | Cycle sort: playlist order → duration ascending → duration descending |
 | `p` | Open playlist picker (`j`/`k`, `Enter`, `Esc`) |
 | `/` or `i` | Focus search |
-| `r` | Sync (not implemented) |
+| `r` | Sync current picker source from `yt-dlp`, bypassing caches |
 | `?` | Help overlay |
 | `q` / `Ctrl+C` | Quit |
 

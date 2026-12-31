@@ -63,6 +63,7 @@ pub enum Action {
     OpenUrl(String),
     CopyUrl(String),
     LoadPlaylist(PlaylistSource),
+    Sync,
 }
 
 struct PlaylistPicker {
@@ -134,6 +135,33 @@ impl App {
         self.results = self.index.search("");
         self.sort_results();
         self.reset_selection();
+        self.show_help = false;
+        self.playlist_picker = None;
+        self.status = None;
+    }
+
+    pub fn sync_playlist(&mut self, playlist: Playlist) {
+        let selected_id = self.selected_video().map(|video| video.id.clone());
+        self.index = SearchIndex::build(&playlist.videos);
+        self.playlist = playlist;
+        self.loaded = true;
+        self.results = self.index.search(&self.query);
+        self.sort_results();
+        self.selected = selected_id
+            .and_then(|id| {
+                self.results.iter().position(|&index| {
+                    self.playlist
+                        .videos
+                        .get(index)
+                        .is_some_and(|video| video.id == id)
+                })
+            })
+            .unwrap_or(0);
+        let mut list_state = ListState::default();
+        if !self.results.is_empty() {
+            list_state.select(Some(self.selected));
+        }
+        self.list_state = list_state;
         self.show_help = false;
         self.playlist_picker = None;
         self.status = None;
@@ -389,10 +417,7 @@ impl App {
                 self.open_playlist_picker();
                 Action::None
             }
-            KeyCode::Char('r') => {
-                self.status = Some("Sync is not implemented".to_owned());
-                Action::None
-            }
+            KeyCode::Char('r') => Action::Sync,
             _ => Action::None,
         }
     }
@@ -711,6 +736,34 @@ mod tests {
         assert!(app.has_playlist());
         assert_eq!(app.playlist().title, "Watch later");
         assert_eq!(app.results().len(), 3);
+    }
+
+    #[test]
+    fn sync_preserves_query_sort_and_selected_video() {
+        let mut app = App::new(sample_playlist());
+        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Char('j')));
+        assert_eq!(
+            app.selected_video().map(|video| video.id.as_str()),
+            Some("two")
+        );
+
+        let mut updated = sample_playlist();
+        updated.videos.rotate_right(1);
+        app.sync_playlist(updated);
+
+        assert_eq!(
+            app.selected_video().map(|video| video.id.as_str()),
+            Some("two")
+        );
+        assert_eq!(app.selected(), 2);
+    }
+
+    #[test]
+    fn sync_key_returns_sync_action() {
+        let mut app = App::new(sample_playlist());
+        app.handle_key(key(KeyCode::Tab));
+        assert_eq!(app.handle_key(key(KeyCode::Char('r'))), Action::Sync);
     }
 
     #[test]
