@@ -29,11 +29,13 @@ impl SearchIndex {
             .enumerate()
             .map(|(index, video)| {
                 let title = normalize(&video.title);
-                let channel = normalize(&video.channel);
+                let mut searchable = String::with_capacity(title.len() + 1 + video.channel.len());
+                searchable.push_str(&title);
+                normalize_into(&video.channel, &mut searchable);
                 SearchDoc {
                     index,
-                    searchable: format!("{title} {channel}"),
                     title,
+                    searchable,
                 }
             })
             .collect();
@@ -76,10 +78,24 @@ impl SearchIndex {
 }
 
 fn normalize(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    let mut normalized = String::with_capacity(text.len());
+    normalize_into(text, &mut normalized);
+    normalized
+}
+
+fn normalize_into(text: &str, output: &mut String) {
+    let mut pending_space = !output.is_empty();
+    for character in text.chars() {
+        if character.is_whitespace() {
+            pending_space = !output.is_empty();
+            continue;
+        }
+        if pending_space {
+            output.push(' ');
+            pending_space = false;
+        }
+        output.extend(character.to_lowercase());
+    }
 }
 
 fn rank(title: &str, tokens: &[&str], normalized_query: &str) -> u8 {
@@ -107,7 +123,7 @@ fn has_boundary_match(title: &str, token: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::SearchIndex;
+    use super::{normalize, SearchIndex};
     use crate::models::Video;
 
     fn video(title: &str, channel: &str, position: usize) -> Video {
@@ -130,6 +146,16 @@ mod tests {
             video("Random video", "Rust Channel", 3),
             video("Rustacean guide", "Dave", 4),
         ]
+    }
+
+    #[test]
+    fn normalizes_lowercase_and_collapses_whitespace() {
+        assert_eq!(
+            normalize("  Rust\tProgramming\nTutorial  "),
+            "rust programming tutorial"
+        );
+        assert_eq!(normalize("ÜBER  Café"), "über café");
+        assert_eq!(normalize("   "), "");
     }
 
     #[test]
