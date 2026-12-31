@@ -178,9 +178,7 @@ fn load_source(
 
     match fetch_and_cache(config, cookies_from_browser, cache_dir, source) {
         Ok(playlist) => (Ok(playlist), false),
-        Err(err) => {
-            cached_playlist.map_or_else(|| (Err(err), false), |playlist| (Ok(playlist), true))
-        }
+        Err(err) => cached_playlist.map_or((Err(err), false), |playlist| (Ok(playlist), true)),
     }
 }
 
