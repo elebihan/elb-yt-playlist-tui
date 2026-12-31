@@ -242,7 +242,7 @@ fn sync_current_source(
             app.set_status(format!("Failed to start syncing {}", source.name));
         }
     } else {
-        app.set_status("No playlist source to sync".to_owned());
+        app.set_status("Sync is only available for picker sources".to_owned());
     }
 }
 

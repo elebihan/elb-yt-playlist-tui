@@ -426,7 +426,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         Line::from("  s                  sort: duration asc/desc/playlist"),
         Line::from("  p                  open playlist picker"),
         Line::from("  / or i             focus search"),
-        Line::from("  r                  sync current source (bypass cache)"),
+        Line::from("  r                  sync current picker source (bypass cache)"),
         Line::from("  ?                  toggle this help"),
         Line::from("  q / Ctrl+C         quit"),
         Line::from(""),
