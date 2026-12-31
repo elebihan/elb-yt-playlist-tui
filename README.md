@@ -37,7 +37,7 @@ yt-dlp --ignore-config --flat-playlist -J --cookies cookies.txt \
 `--cookies-from-browser` overrides `[yt_dlp] cookies_from_browser` from the config file.
 `yt-dlp` does not read browser cookies automatically; Watch Later and private playlists require
 this option (or the config setting). With no URL or `--import`, the TUI starts with the playlist
-picker open; it lists the built-in **Watch Later** and **History** playlists.
+picker open; it lists the built-in **Watch Later**, **History**, and **Liked videos** playlists.
 
 ## Thumbnail preview
 

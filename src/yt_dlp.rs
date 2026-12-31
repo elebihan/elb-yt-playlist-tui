@@ -148,8 +148,13 @@ pub fn fetch_json(
 
 fn needs_auth_hint(config: &YtDlpConfig, url: &str, cookies_from_browser: Option<&str>) -> bool {
     let trimmed = url.trim_end_matches('/');
-    let requires_auth = url.split(['?', '&', '#']).any(|part| part == "list=WL")
+    let requires_auth = url
+        .split(['?', '&', '#'])
+        .any(|part| part == "list=WL" || part == "list=LL")
         || trimmed.ends_with(":ytwatchlater")
+        || trimmed.ends_with(":ytfav")
+        || trimmed.ends_with(":ytfavorites")
+        || trimmed.ends_with(":ytfavourites")
         || trimmed.contains("/feed/history")
         || trimmed.ends_with(":ythistory")
         || trimmed.ends_with(":ythis");
@@ -201,8 +206,10 @@ mod tests {
         let config = YtDlpConfig::default();
         let watch_later = "https://www.youtube.com/playlist?list=WL";
         let history = "https://www.youtube.com/feed/history";
+        let liked = "https://www.youtube.com/playlist?list=LL";
         assert!(needs_auth_hint(&config, watch_later, None));
         assert!(needs_auth_hint(&config, history, None));
+        assert!(needs_auth_hint(&config, liked, None));
         assert!(!needs_auth_hint(&config, watch_later, Some("firefox")));
         assert!(!needs_auth_hint(
             &config,

@@ -11,8 +11,8 @@ or any playlist `yt-dlp` can read) and play videos with `mpv`.
   implemented yet. Do not add them piecemeal without updating the spec and tests.
 - Input comes from a playlist URL (fetched with `yt-dlp`), from `--import <path>`, or from stdin
   when `--import` is omitted. With no input arguments on a terminal, the TUI opens the playlist
-  picker (currently built-in **Watch Later** and **History** entries; other predefined
-  playlists come later):
+  picker (currently built-in **Watch Later**, **History**, and **Liked videos** entries;
+  other predefined playlists come later):
   ```bash
   cargo run -- --cookies-from-browser firefox
   cargo run -- --cookies-from-browser firefox \

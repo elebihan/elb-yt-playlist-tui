@@ -684,6 +684,17 @@ mod tests {
     }
 
     #[test]
+    fn playlist_picker_selects_liked_videos() {
+        let mut app = App::new(sample_playlist());
+        app.open_playlist_picker();
+        app.handle_key(key(KeyCode::Char('G')));
+        let action = app.handle_key(key(KeyCode::Enter));
+        let expected = sources::all().last().copied().expect("last source");
+        assert_eq!(expected.name, "Liked videos");
+        assert_eq!(action, Action::LoadPlaylist(expected));
+    }
+
+    #[test]
     fn playlist_picker_closes_with_escape() {
         let mut app = App::new(sample_playlist());
         app.open_playlist_picker();

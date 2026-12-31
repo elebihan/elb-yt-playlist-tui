@@ -22,6 +22,10 @@ const BUILTIN: &[PlaylistSource] = &[
         name: "History",
         url: "https://www.youtube.com/feed/history",
     },
+    PlaylistSource {
+        name: "Liked videos",
+        url: "https://www.youtube.com/playlist?list=LL",
+    },
 ];
 
 /// Return all currently available playlist sources.
@@ -34,8 +38,9 @@ mod tests {
     use super::all;
 
     #[test]
-    fn includes_watch_later_and_history_builtins() {
+    fn includes_builtin_sources() {
         assert_eq!(all().first().map(|source| source.name), Some("Watch Later"));
         assert_eq!(all().get(1).map(|source| source.name), Some("History"));
+        assert_eq!(all().get(2).map(|source| source.name), Some("Liked videos"));
     }
 }
